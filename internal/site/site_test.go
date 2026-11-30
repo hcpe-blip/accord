@@ -359,3 +359,48 @@ func TestNestedStatesAndLooseEndsAreDrawn(t *testing.T) {
 		t.Errorf("no finding about the reference to a missing field: %+v", data.Findings)
 	}
 }
+
+func TestThePageHasTheWork(t *testing.T) {
+	data, err := Load(copyExample(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]WorkItem{}
+	for _, w := range data.Work {
+		byID[w.ID] = w
+	}
+	if len(byID) != 3 || byID["0001"].Status != "done" || byID["0003"].Status != "draft" {
+		t.Fatalf("work items: %+v", data.Work)
+	}
+	ready := byID["0002"]
+	if !ready.Blocked || len(ready.Needs) != 1 || !ready.Needs[0].Waiting || ready.Needs[0].Effective != "open" {
+		t.Errorf("0002 is ready and waits for the open decision 0004: %+v", ready)
+	}
+	if !strings.Contains(ready.DoneWhen, `type="checkbox"`) || !strings.Contains(ready.Goal, "<p>") || ready.Summary == "" {
+		t.Errorf("0002 is not rendered: goal %q, done when %q", ready.Goal, ready.DoneWhen)
+	}
+	if byID["0001"].Blocked || byID["0001"].Problem {
+		t.Errorf("0001 is done and in good standing: %+v", byID["0001"])
+	}
+	for _, d := range data.Decisions {
+		if d.ID == "0004" && (len(d.Work) != 1 || d.Work[0] != "0002") {
+			t.Errorf("decision 0004 does not list the work that needs it: %v", d.Work)
+		}
+	}
+	// The page is drawn from the same text a person wrote: nothing in it runs.
+	dir := copyExample(t)
+	file := filepath.Join(dir, "accord/work/0003-show-the-late-fee.md")
+	src, _ := os.ReadFile(file)
+	if err := os.WriteFile(file, []byte(strings.Replace(string(src), "A member sees", "<script>alert(1)</script> A member sees", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, err = Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range data.Work {
+		if strings.Contains(w.Goal, "<script>") {
+			t.Errorf("raw HTML in a work item reaches the page: %s", w.Goal)
+		}
+	}
+}
