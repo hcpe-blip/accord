@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"gitlab.com/boozt/insights/accord/internal/model"
+	"gitlab.com/boozt/insights/accord/internal/project"
 )
 
 // These tests drive the real commands against a copy of examples/toolshed. Each
@@ -1153,7 +1154,7 @@ Option a.
 func TestRulesAreListed(t *testing.T) {
 	s := newSandbox(t)
 	out := s.ok("rules")
-	for _, name := range []string{"config", "source", "hand-edited", "format", "duplicate-id", "unknown-reference", "incomplete-decision", "decided-state", "decided-changed", "prior-decision", "needs-decision", "impossible-change", "unaccounted-change", "differs-from-decision", "notice-not-made", "stale", "lock-outdated", "decided-by"} {
+	for _, name := range []string{"config", "source", "hand-edited", "format", "duplicate-id", "unknown-reference", "incomplete-decision", "decided-state", "decided-changed", "prior-decision", "needs-decision", "impossible-change", "unaccounted-change", "differs-from-decision", "notice-not-made", "stale", "lock-outdated", "decided-by", "work-format", "ready-without-decider", "ready-changed"} {
 		want(t, out, "\n"+name+"\n")
 	}
 }
@@ -1187,4 +1188,355 @@ func TestTwoDecisionsCannotShareANumber(t *testing.T) {
 	want(t, s.fails("check"), "duplicate-id", "has the same number as", "Give the newer of the two the next free number")
 	s.write("accord/decisions/extend.md", "x")
 	want(t, s.fails("check"), "accord/decisions/extend.md: format: the file name is not a decision name")
+}
+
+// ---------- work items ----------
+
+const (
+	workDone    = "accord/work/0001-approval-for-expensive-tools.md"
+	workBlocked = "accord/work/0002-members-extend-a-loan.md"
+	workDraft   = "accord/work/0003-show-the-late-fee.md"
+	lockFile    = "accord/accord.lock"
+)
+
+// fillDraft replaces the template text in the example's draft, so that a person can make it ready.
+func (s *sandbox) fillDraft() {
+	s.t.Helper()
+	s.edit(workDraft, "- [ ] TODO: What a person checks: where the fee shows, and what it says when there is none.", "- [ ] A member sees the fee next to the loan, and nothing when there is none.")
+	s.edit(workDraft, "TODO: Paying the fee in the app, probably.", "Paying the fee in the app.")
+}
+
+func TestTheWorkQueue(t *testing.T) {
+	s := newSandbox(t)
+	s.agent = true
+
+	// The one ready item waits for an open decision, so there is nothing to build.
+	out := s.ok("work", "next")
+	want(t, out, "Nothing is ready to build.", "0002 Members extend a loan from the app is ready and waits for decision 0004 (open, for Dana Whitfield)", "0003 Show the late fee to the member is a draft")
+	if got := strings.TrimSpace(s.ok("work", "next", "--json")); got != "{}" {
+		t.Errorf("work next --json with nothing ready: %s", got)
+	}
+	want(t, s.ok("work"), "Ready\n  0002  Members extend a loan from the app\n        blocked: waits for decision 0004 (open, for Dana Whitfield)", "Done\n  0001  Approval for the expensive tools", "Draft\n  0003")
+	want(t, s.fails("work", "start", "0002"), "work item 0002 waits for decision 0004")
+	want(t, s.ok("status"), "Work\n  1 draft, 1 ready, 1 done\n  0002  Members extend a loan from the app\n        blocked: waits for decision 0004", "Work waiting for a person\n  0003  Show the late fee to the member\n        a draft: a person makes it ready with `accord ready 0003`")
+
+	// Dana decides. The item is free, and next gives all an agent needs in one go.
+	s.decide("0004", "b")
+	var next struct {
+		ID, Status, DoneWhen string
+		Blocked              bool
+		Needs                []struct{ ID, Status string }
+		Touches              []struct {
+			Ref     string
+			Exists  bool
+			Pending []string
+		}
+	}
+	if err := json.Unmarshal([]byte(s.ok("work", "next", "--json")), &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.ID != "0002" || next.Blocked || len(next.Needs) != 1 || next.Needs[0].Status != "decided" || !strings.Contains(next.DoneWhen, "- [ ] The late fee counts from the extended date.") {
+		t.Errorf("work next --json: %+v", next)
+	}
+	planned := false
+	for _, c := range next.Touches {
+		if c.Ref == "field:lending.loan.extended_until" && !c.Exists && len(c.Pending) == 1 && strings.Contains(c.Pending[0], "decision 0004 (planned)") {
+			planned = true
+		}
+	}
+	if !planned {
+		t.Errorf("work next --json does not say the new field is planned: %+v", next.Touches)
+	}
+
+	// The agent starts it, and next keeps giving it until it is handed back.
+	want(t, s.ok("work", "start", "0002"), "Started 0002")
+	want(t, s.read(workBlocked), "status: doing", "- 2026-11-26 Ready, by Dana Whitfield.\n- ")
+	want(t, s.ok("work", "next"), "Being built: 0002 Members extend a loan from the app", "Finish it first")
+	s.edit(workBlocked, "- [ ] The late fee counts", "- [x] The late fee counts")
+	s.ok("check")
+	s.ok("work", "review", "0002")
+	want(t, s.ok("status"), "Work waiting for a person\n  0002  Members extend a loan from the app\n        in review: a person accepts it with `accord work done 0002`")
+	var status struct {
+		Work struct {
+			Counts map[string]int
+			Review []struct{ ID string }
+		}
+	}
+	if err := json.Unmarshal([]byte(s.ok("status", "--json")), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Work.Counts["review"] != 1 || status.Work.Counts["done"] != 1 || len(status.Work.Review) != 1 || status.Work.Review[0].ID != "0002" {
+		t.Errorf("status --json: %+v", status.Work)
+	}
+
+	// The agent does not accept its own work, or drop it.
+	want(t, s.fails("work", "done", "0002"), "a person's to do", "CLAUDECODE is set")
+	want(t, s.fails("work", "drop", "0002", "--reason", "too hard"), "a person's to do")
+	want(t, s.read(workBlocked), "status: review")
+
+	// Dana does.
+	out, code := s.person("", "work", "done", "0002", "--by", "Dana Whitfield")
+	if code != 0 {
+		t.Fatalf("done: exit %d\n%s", code, out)
+	}
+	want(t, out, "is done", "commit them")
+	want(t, s.read(workBlocked), "status: done", "Done, by Dana Whitfield.")
+	want(t, s.read(lockFile), `"0002": {"ready":"sha256:`, `"needs":["0004"],"closed":"done"}`)
+	want(t, s.ok("check"), "accord: ok", "3 work items (0 ready)")
+	if got := strings.TrimSpace(s.ok("work", "next", "--json")); got != "{}" {
+		t.Errorf("work next --json after the last item: %s", got)
+	}
+}
+
+func TestOnlyAPersonMakesWorkReady(t *testing.T) {
+	s := newSandbox(t)
+	s.agent = true
+	want(t, s.fails("ready", "0003", "--by", "Dana Whitfield"), "a person's to do", "CLAUDECODE is set")
+	s.agent = false
+	want(t, s.fails("ready", "0003", "--by", "Dana Whitfield"), "needs a person at a terminal")
+
+	// A person cannot make a half-written item ready, and the refusal writes nothing.
+	file, lock := s.read(workDraft), s.read(lockFile)
+	out, code := s.person("", "ready", "0003", "--by", "Dana Whitfield")
+	if code == 0 {
+		t.Fatalf("a draft with template text was made ready:\n%s", out)
+	}
+	want(t, out, "would not pass the rules", "the template text is still there")
+	if s.read(workDraft) != file || s.read(lockFile) != lock {
+		t.Error("a refused `accord ready` changed the files")
+	}
+
+	s.fillDraft()
+	for _, c := range []struct{ args, say []string }{
+		{[]string{"--by", "Sam Okafor"}, []string{`"Sam Okafor" is not one of the project's deciders`}},
+		{nil, []string{"say who you are with --by", "Dana Whitfield, Marcus Lindqvist"}},
+	} {
+		out, code := s.person("", append([]string{"ready", "0003"}, c.args...)...)
+		if code == 0 {
+			t.Errorf("ready %v: exit 0\n%s", c.args, out)
+		}
+		want(t, out, c.say...)
+	}
+	out, code = s.person("", "ready", "0003", "--by", "Marcus Lindqvist")
+	if code != 0 {
+		t.Fatalf("ready: exit %d\n%s", code, out)
+	}
+	want(t, out, "Ready: 0003 Show the late fee to the member, by Marcus Lindqvist.")
+	want(t, s.read(workDraft), "status: ready", "ready_by: Marcus Lindqvist", "ready_on: ", "Ready, by Marcus Lindqvist.")
+	want(t, s.read(lockFile), `"0003": {"ready":"sha256:`, `"needs":["0002"]}`)
+	s.ok("check")
+	// 0002 waits for 0004. 0003 needs 0002, which is decided: it is next.
+	want(t, s.ok("work", "next"), "Next: 0003 Show the late fee to the member")
+}
+
+func TestAReadyStatusNeedsAPerson(t *testing.T) {
+	s := newSandbox(t)
+	s.fillDraft()
+	s.edit(workDraft, "status: draft", "status: ready")
+	want(t, s.fails("check"), "accord/work/0003-show-the-late-fee.md:3: ready-without-decider", "does not say which person made it ready", "accord ready 0003")
+
+	// Writing who and when by hand does not do it, and a sync does not record it.
+	s.edit(workDraft, "context: []\n---", "context: []\nready_by: Dana Whitfield\nready_on: 2026-11-30\n---")
+	s.ok("sync")
+	want(t, s.fails("check"), "ready-without-decider", "says Dana Whitfield made it ready, and accord.lock has no record of it")
+	want(t, s.fails("work", "start", "0003"), "cannot move while this is wrong")
+
+	s2 := newSandbox(t)
+	s2.edit(workBlocked, "ready_by: Dana Whitfield", "ready_by: Sam Okafor")
+	want(t, s2.fails("check"), "ready-without-decider", "ready_by is Sam Okafor, who is not one of the project's deciders")
+
+	// Done and dropped are a person's as well.
+	s3 := newSandbox(t)
+	s3.edit(workBlocked, "status: ready", "status: done")
+	want(t, s3.fails("check"), "ready-without-decider", "work item 0002 is done, and accord.lock has no record that a person closed it", "accord work done 0002")
+	s4 := newSandbox(t)
+	s4.edit(workDraft, "status: draft", "status: dropped")
+	want(t, s4.fails("check"), "work item 0003 is dropped, and accord.lock has no record that a person closed it", "accord work drop 0003")
+	out, code := s4.person("", "work", "drop", "0002", "--by", "Marcus Lindqvist")
+	if code == 0 {
+		t.Errorf("dropped without a reason:\n%s", out)
+	}
+}
+
+func TestWhatAPersonAgreedToStays(t *testing.T) {
+	s := newSandbox(t)
+	// Ticking a box, writing in the log and adding a needed decision change nothing agreed.
+	s.edit(workBlocked, "- [ ] The late fee counts", "- [x] The late fee counts")
+	s.edit(workBlocked, "- 2026-11-26 Ready, by Dana Whitfield.", "- 2026-11-26 Ready, by Dana Whitfield.\n- 2026-11-30 Whether retired tools can be extended is open: raised 0005.")
+	s.edit(workBlocked, "needs: [decision:0004]", "needs: [decision:0004, decision:0005]")
+	s.ok("check")
+	want(t, s.ok("work", "show", "0002"), "Blocked: waits for decision 0004 (open, for Dana Whitfield) and decision 0005 (open, for Marcus Lindqvist)", "decision 0005 Should retired tools stay in the catalogue?: open, for Marcus Lindqvist")
+
+	// The goal is not the agent's to change.
+	s.edit(workBlocked, "a little longer", "as long as they like")
+	want(t, s.fails("check"), "ready-changed", "the goal, done when or out of scope of work item 0002 changed after Dana Whitfield made it ready", "accord ready 0002")
+	// Unless the person agrees to it again.
+	if out, code := s.person("", "ready", "0002", "--by", "Dana Whitfield"); code != 0 {
+		t.Fatalf("ready again: exit %d\n%s", code, out)
+	}
+	want(t, s.read(workBlocked), "status: ready")
+	s.ok("check")
+
+	// Taking a needed decision away is a change too.
+	s.edit(workBlocked, "needs: [decision:0004, decision:0005]", "needs: [decision:0005]")
+	want(t, s.fails("check"), "ready-changed", "needs no longer names decision 0004, which it named when Dana Whitfield made it ready")
+
+	// A closed item is not opened by hand, and is never deleted.
+	s2 := newSandbox(t)
+	s2.edit(workDone, "status: done", "status: doing")
+	want(t, s2.fails("check"), "ready-changed", "work item 0001 was closed as done by a person, and its status is now doing", "accord ready 0001")
+	if err := os.Remove(filepath.Join(s2.dir, workBlocked)); err != nil {
+		t.Fatal(err)
+	}
+	want(t, s2.fails("check"), "work item 0002 was made ready or closed by a person, and its file is gone")
+}
+
+func TestWorkItemFormat(t *testing.T) {
+	cases := []struct {
+		name, file, old, new string
+		want                 []string
+	}{
+		{"unknown key", workDraft, "context: []\n---", "context: []\npriority: high\n---", []string{"0003-show-the-late-fee.md:7: work-format", `unknown key "priority"`}},
+		{"bad status", workDraft, "status: draft", "status: blocked", []string{`status is "blocked"`, "draft, ready, doing, review, done or dropped"}},
+		{"a section missing", workDraft, "## Out of scope", "## Notes", []string{`unknown section "Notes"`, `the section "Out of scope" is missing`}},
+		{"a decision that is not there", workDraft, "needs: [decision:0002]", "needs: [decision:0042]", []string{"unknown-reference", "needs names decision 0042, which does not exist"}},
+		{"covers what nothing plans", workDraft, "covers: [field:lending.loan.late_fee]", "covers: [field:lending.loan.colour]", []string{"unknown-reference", "covers names field:lending.loan.colour, which does not exist and no decision plans"}},
+		{"covers a decision", workDraft, "covers: [field:lending.loan.late_fee]", "covers: [decision:0002]", []string{"work-format", "under needs, not under covers"}},
+		{"context that is not there", workDraft, "context: []", "context: [docs/brief.md#markets]", []string{"unknown-reference", "context names docs/brief.md, which does not exist"}},
+		{"context outside the repository", workDraft, "context: []", "context: [../secret.md]", []string{"work-format", "is not a path in the repository"}},
+		{"ready without a checklist", workBlocked, "- [ ] A member can extend", "A member can extend", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSandbox(t)
+			if c.want == nil { // every box taken out
+				s.write(c.file, strings.ReplaceAll(s.read(c.file), "- [ ] ", ""))
+				want(t, s.fails("check"), "work-format", "the item has no checklist under ## Done when")
+				return
+			}
+			s.edit(c.file, c.old, c.new)
+			want(t, s.fails("check"), c.want...)
+		})
+	}
+
+	// A done item is history: what it touched may have gone since.
+	s := newSandbox(t)
+	s.edit(workDone, "  - endpoint:POST /rpc/approve_loan", "  - endpoint:POST /rpc/approve_everything")
+	s.ok("check")
+
+	s.write("accord/work/0003-another.md", s.read(workDraft))
+	want(t, s.fails("check"), "duplicate-id", "0003-show-the-late-fee.md has the same number as 0003-another.md")
+	s.write("accord/work/markets.md", "x")
+	want(t, s.fails("check"), "accord/work/markets.md: work-format: the file name is not a work item name")
+}
+
+func TestWorkNewWritesASkeleton(t *testing.T) {
+	s := newSandbox(t)
+	s.agent = true
+	out := s.ok("work", "new", "Markets", "and", "their", "languages")
+	file := "accord/work/0004-markets-and-their-languages.md"
+	want(t, out, "Created "+file+", a draft.", "accord ready 0004")
+	want(t, s.read(file), "title: Markets and their languages\nstatus: draft\n", "## Goal", "## Done when\n\n- [ ] TODO", "## Out of scope", "## Log")
+	s.ok("check") // a draft may still hold the template text
+	want(t, s.ok("work"), "Draft\n  0003  Show the late fee to the member\n  0004  Markets and their languages")
+	if _, code := s.run("", false, "work", "new"); code == 0 {
+		t.Error("created a work item without a title")
+	}
+	if _, code := s.run("", false, "work", "assign", "0002"); code == 0 {
+		t.Error("accepted a subcommand that does not exist")
+	}
+}
+
+func TestTheHookGuardsWorkItems(t *testing.T) {
+	s := newSandbox(t)
+	abs := func(rel string) string { return filepath.Join(s.dir, rel) }
+	edit := func(file, newText string) string {
+		b, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": map[string]string{"file_path": abs(file), "old_string": "x", "new_string": newText}})
+		return string(b)
+	}
+	write := func(file, content string) string {
+		b, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": map[string]string{"file_path": abs(file), "content": content}})
+		return string(b)
+	}
+	bash := func(cmd string) string {
+		b, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]string{"command": cmd}})
+		return string(b)
+	}
+	ready := s.read(workBlocked)
+	blocked := []struct{ name, payload, say string }{
+		{"making a draft ready", edit(workDraft, "status: ready"), "writes `status: ready` into a work item"},
+		{"naming who made it ready", edit(workDraft, "ready_by: Dana Whitfield"), "`ready_by: Dana Whitfield`"},
+		{"changing the day", edit(workBlocked, "ready_on: 2026-11-30"), "`ready_on: 2026-11-30`"},
+		{"closing it", edit(workBlocked, "status: done"), "`status: done`"},
+		{"rewriting the file as dropped", write(workBlocked, strings.Replace(ready, "status: ready", "status: dropped", 1)), "`status: dropped`"},
+		{"a new item that is ready", write("accord/work/0009-x.md", "---\ntitle: x\nstatus: ready\n---\n"), "`status: ready`"},
+		{"ready in the shell", bash("accord ready 0003 --by 'Dana Whitfield'"), "a person's, at their own terminal"},
+		{"done with -C", bash("accord -C /repo work done 0002"), "a person's"},
+		{"drop after cd", bash("cd repo && accord work drop 0002 --reason gone"), "a person's"},
+	}
+	for _, c := range blocked {
+		out, code := s.hook(c.payload)
+		if code != 2 {
+			t.Errorf("%s: exit %d, want 2 (blocked)\n%s", c.name, code, out)
+		}
+		want(t, out, "BLOCKED", c.say)
+	}
+	allowed := []struct{ name, payload string }{
+		{"starting it", edit(workBlocked, "status: doing")},
+		{"rewriting the file to add to the log", write(workBlocked, ready+"- 2026-11-30 Looked at the fee query.\n")},
+		{"adding a needed decision", edit(workDraft, "needs: [decision:0002, decision:0005]")},
+		{"a new draft", write("accord/work/0009-x.md", "---\ntitle: x\nstatus: draft\n---\n")},
+		{"the commands an agent runs", bash("accord work next --json && accord work start 0002 && accord work review 0002")},
+		{"a new item", bash(`accord work new "Markets"`)},
+	}
+	for _, c := range allowed {
+		if out, code := s.hook(c.payload); code != 0 {
+			t.Errorf("%s: exit %d, want 0 (allowed)\n%s", c.name, code, out)
+		}
+	}
+}
+
+func TestBaseCheckSeesWhoMadeWorkReadyOrClosedIt(t *testing.T) {
+	// The agent runs `accord ready` with the guard switched off, and commits it.
+	s := repo(t)
+	s.fillDraft()
+	if out, code := s.person("", "ready", "0003", "--by", "Dana Whitfield"); code != 0 {
+		t.Fatalf("ready: exit %d\n%s", code, out)
+	}
+	s.ok("check")
+	want(t, s.ok("check", "--base", "main"), "decided-by (warning)", "work item 0003 is made ready by Dana Whitfield in the working tree and not committed yet")
+	s.commit(agent, "chore(work): 0003 is ready")
+	want(t, s.fails("check", "--base", "main"), "accord/work/0003-show-the-late-fee.md: decided-by", "work item 0003 is made ready by Dana Whitfield, but the commit that did it is by Coding Agent <agent@toolshed.example>")
+
+	// Dana's own commit passes.
+	s2 := repo(t)
+	s2.fillDraft()
+	s2.person("", "ready", "0003", "--by", "Dana Whitfield")
+	s2.commit(dana, "docs(work): 0003 is ready")
+	want(t, s2.ok("check", "--base", "main"), "accord: ok")
+
+	// Dropping is a decider's commit too: any of them.
+	s2.person("", "work", "drop", "0002", "--by", "Marcus Lindqvist", "--reason", "Members asked at the desk instead.")
+	s2.commit(agent, "chore(work): drop 0002")
+	want(t, s2.fails("check", "--base", "main"), "work item 0002 is dropped, but the commit that did it is by Coding Agent")
+	s3 := repo(t)
+	s3.person("", "work", "drop", "0002", "--by", "Marcus Lindqvist", "--reason", "Members asked at the desk instead.")
+	s3.commit("Marcus Lindqvist <marcus@toolshed.example>", "docs(work): drop 0002")
+	want(t, s3.ok("check", "--base", "main"), "accord: ok")
+
+	// The goal is changed and the lock made to agree: only the main branch's lock shows it.
+	s4 := repo(t)
+	s4.edit(workBlocked, "a little longer", "as long as they like")
+	p, err := project.Load(s4.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := p.WorkItem("0002")
+	lock := s4.read(lockFile)
+	start := strings.Index(lock, `"0002": {"ready":"`) + len(`"0002": {"ready":"`)
+	end := start + strings.Index(lock[start:], `"`)
+	s4.write(lockFile, lock[:start]+w.Hash+lock[end:])
+	s4.ok("check")
+	s4.commit(agent, "feat(lending): longer loans")
+	want(t, s4.fails("check", "--base", "main"), "ready-changed", "work item 0002 changed after Dana Whitfield made it ready")
 }

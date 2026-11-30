@@ -82,5 +82,9 @@
     "endpoint:GET /tools": {"entity:api.tools":"257646535629"},
     "entity:api.loans": {"entity:lending.loan":"867e326cf09d"},
     "entity:api.tools": {"entity:lending.tool":"13002074a4f0"}
+  },
+  "work": {
+    "0001": {"ready":"sha256:fd0705818e8e761bc06f3bbd61a7b5c334640c5b2c4e70b4b6833238e6ea4d23","needs":["0001"],"closed":"done"},
+    "0002": {"ready":"sha256:afb763d72b923358428d5287590dabed5753dd7bbf0008398d5fa2f6a59c2906","needs":["0004"]}
   }
 }

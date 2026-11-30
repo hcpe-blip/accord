@@ -26,7 +26,46 @@ planned only when a named person decides. You never make that move for them.
 | `current/` | Today's data model, from the database | `accord snapshot` only |
 | `decisions/NNNN-title.md` | One decision or notice per file | You raise them. A person decides |
 | `docs/*.md` | The guide end users read | You, and people |
-| `accord.lock` | What has been accounted for | `accord sync`, `decide`, `confirm` only |
+| `work/NNNN-title.md` | One work item per file: what to build next | You write drafts and move them to doing and review. A person makes them ready, done or dropped |
+| `accord.lock` | What has been accounted for | `accord sync`, `decide`, `confirm`, `ready` only |
+
+## Work items
+
+The work to build lives in `work/`, next to the decisions it builds from. The
+number is the order: the lowest ready number goes first.
+
+```bash
+accord work next             # what to build now. --json for all of it in one go
+accord work show NNNN        # the item, the decisions it needs, what it touches
+accord work start NNNN       # ready -> doing
+accord work review NNNN      # doing -> review, when every box under Done when is ticked
+```
+
+`accord work next` gives the item already being built, if there is one. Finish
+that first. When it says nothing is ready, stop and say so: do not pick a draft.
+
+| State | Means | Who sets it |
+| --- | --- | --- |
+| `draft` | Being written | You or a person. `accord work new "title"` writes the skeleton |
+| `ready` | A person agreed to it. It may be built | A person: `accord ready` |
+| `doing` | Being built | You: `accord work start`. Also back from review |
+| `review` | Built, waiting for a person to look | You: `accord work review` |
+| `done`, `dropped` | Closed | A person: `accord work done`, `accord work drop` |
+
+While you build an item:
+
+- Build what `## Goal` and `## Done when` say, and nothing under `## Out of scope`.
+- Tick a box under `## Done when` when it is true.
+- Add a dated line to `## Log` for what you did and what you found: `- 2026-12-01 Built the table. The API waits for 0007.`
+- Do not change the goal, the checklist, the out of scope or `needs`. They are
+  what a person agreed to. If they are wrong, say so in the log and to the user.
+- A change the item needs may still need a decision. Ask `accord class` as always.
+
+**When you find a question only a person can answer**, raise a decision
+(`accord raise`), add it to the item's `needs` as `decision:NNNN`, add a line to
+the log, and stop. The item is now **blocked**: `accord work next` skips it until
+the decision is decided. Move on to the next item. You may add to `needs`. You
+never remove from it.
 
 ## Before you change the data model, a statechart or the API
 
@@ -158,9 +197,12 @@ last line. If it cannot pass because a person has to act, say exactly that.
 | `lock-outdated` | The lock is behind | `accord sync` |
 | `format`, `incomplete-decision` | A decision or a page is not in the fixed format, or lacks what a decider needs | The message names the line. `accord raise` writes a correct skeleton |
 | `unknown-reference` | A reference points at nothing | Correct it, or remove it if the thing is gone. `accord show` lists what exists |
-| `duplicate-id` | Two decisions have the same number | Give the newer one the next free number |
+| `duplicate-id` | Two decisions, or two work items, have the same number | Give the newer one the next free number |
 | `decided-state` | The outcome fields of a decision contradict each other | You do not write outcome fields: take them out |
-| `decided-by` | In CI: a decision was decided in a commit that is not its decider's | Take that commit out and tell the decider |
+| `work-format` | A work item is not in the fixed format, or a ready one has no goal or checklist | The message names the line. `accord work new` writes a correct skeleton |
+| `ready-without-decider` | A work item says ready, doing, review, done or dropped, and no person made it so | Put the status back to what it was and tell the user. A person runs `accord ready` |
+| `ready-changed` | What a person agreed to in a work item changed: goal, done when, out of scope, or a removed need | Restore it from git. If it must change, tell the user: a person runs `accord ready` again |
+| `decided-by` | In CI: a decision was decided, or work made ready, done or dropped, in a commit that is not a decider's | Take that commit out and tell the decider |
 | `config`, `source` | `accord.json` or a source of today's system cannot be read | A source: generate it again. The config: tell the user |
 
 `accord confirm` is a statement that you looked. Look first.
@@ -174,6 +216,9 @@ last line. If it cannot pass because a person has to act, say exactly that.
   change is built before that decision is decided, and then only the chosen option.
 - **Edit a decided decision.** To reverse or amend it, raise a new decision that
   supersedes it.
+- **Make work ready, done or dropped.** Never run `accord ready`, `accord work done`
+  or `accord work drop`, and never write `status: ready`, `done` or `dropped`,
+  `ready_by:` or `ready_on:` into a work item.
 - **Edit `accord.json`, `accord.lock` or anything under `current/`.**
 - **Make a finding go away without fixing it.** Do not delete a decision, a page,
   a link or a reference to get to green, do not reword a notice into something
@@ -219,6 +264,8 @@ accord class <change>         # the class of a change, before you make it
 accord raise "title"          # start a decision.  --notice for a notice
 accord withdraw NNNN --reason "..."   # an open question that went away
 accord confirm <reference>    # you looked at it again after something it depends on changed
+accord work next              # the work item to build now.  accord work for all of them
+accord work start NNNN        # and accord work review NNNN
 accord snapshot               # write today's data model from the database
 accord sync                   # record what the rules allow
 accord check                  # the gate

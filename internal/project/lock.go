@@ -25,12 +25,16 @@ import (
 //   - Landed lists, per decision, the changes that have been carried out.
 //   - Confirmed holds, for everything that depends on something else, the
 //     fingerprints of what it depended on when someone last confirmed it.
+//   - Work holds, per work item, what a person agreed to when they made it
+//     ready, and whether a person closed it. Only `accord ready`, `accord work
+//     done` and `accord work drop` write it: a sync copies it as it is.
 type Lock struct {
 	Accord    int                           `json:"accord"`
 	Elements  map[ref.Ref]map[string]string `json:"elements"`
 	Decided   map[string]string             `json:"decided"`
 	Landed    map[string][]string           `json:"landed"`
 	Confirmed map[ref.Ref]map[string]string `json:"confirmed"`
+	Work      map[string]WorkRecord         `json:"work,omitempty"`
 }
 
 func newLock() *Lock {
@@ -40,6 +44,7 @@ func newLock() *Lock {
 		Decided:   map[string]string{},
 		Landed:    map[string][]string{},
 		Confirmed: map[ref.Ref]map[string]string{},
+		Work:      map[string]WorkRecord{},
 	}
 }
 
@@ -76,6 +81,9 @@ func parseLock(data []byte) (*Lock, error) {
 	if l.Confirmed == nil {
 		l.Confirmed = map[ref.Ref]map[string]string{}
 	}
+	if l.Work == nil {
+		l.Work = map[string]WorkRecord{}
+	}
 	return l, nil
 }
 
@@ -111,7 +119,10 @@ func (l *Lock) Encode() []byte {
 	section("elements", refKeys(l.Elements), func(k string) any { return l.Elements[ref.Ref(k)] }, false)
 	section("decided", stringKeys(l.Decided), func(k string) any { return l.Decided[k] }, false)
 	section("landed", stringKeys(l.Landed), func(k string) any { return l.Landed[k] }, false)
-	section("confirmed", refKeys(l.Confirmed), func(k string) any { return l.Confirmed[ref.Ref(k)] }, true)
+	section("confirmed", refKeys(l.Confirmed), func(k string) any { return l.Confirmed[ref.Ref(k)] }, len(l.Work) == 0)
+	if len(l.Work) > 0 { // only in projects that keep work items
+		section("work", stringKeys(l.Work), func(k string) any { return l.Work[k] }, true)
+	}
 	b.WriteString("}\n")
 	return b.Bytes()
 }
@@ -160,6 +171,12 @@ func (l *Lock) normal() *Lock {
 		if len(v) > 0 {
 			n.Confirmed[k] = v
 		}
+	}
+	for k, v := range l.Work {
+		if len(v.Needs) == 0 {
+			v.Needs = nil
+		}
+		n.Work[k] = v
 	}
 	return n
 }

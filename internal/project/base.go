@@ -14,7 +14,7 @@ const RuleDecidedBy = "decided-by"
 
 func init() {
 	Rules = append(Rules,
-		RuleInfo{RuleDecidedBy, "With `accord check --base`: a decision or an ADR is settled in a commit authored by its decider, whose addresses are in accord.json."},
+		RuleInfo{RuleDecidedBy, "With `accord check --base`: a decision or an ADR is settled in a commit authored by its decider, and a work item is made ready, done or dropped in a commit authored by a decider. Their addresses are in accord.json."},
 	)
 }
 
@@ -38,6 +38,9 @@ func (p *Project) CheckBase(base string) ([]Finding, error) {
 	var out []Finding
 	seen := map[string]bool{}
 	add := func(f Finding) {
+		if f.Rule == "" {
+			return
+		}
 		key := f.Rule + "\x00" + f.File + "\x00" + f.Subject + "\x00" + f.Message
 		if !seen[key] {
 			seen[key] = true
@@ -139,13 +142,39 @@ func (p *Project) CheckBase(base string) ([]Finding, error) {
 		}
 	}
 
+	// The same for work items: who made one ready, done or dropped here.
+	agreedHere := map[string]bool{}
+	for _, w := range p.Work {
+		var was *WorkItem
+		if data, err := g.show(base, w.File); err == nil {
+			was, _ = parseWork(w.File, data)
+		}
+		if agreed(w.Status) && w.ReadyBy != "" && (was == nil || was.ReadyBy != w.ReadyBy || was.ReadyOn != w.ReadyOn) {
+			agreedHere[w.File] = true
+			var emails []string
+			if d, ok := p.Config.Decider(w.ReadyBy); ok {
+				emails = d.Emails
+			}
+			add(workAuthor(g, base, w, emails, fmt.Sprintf("made ready by %s", w.ReadyBy), w.ReadyBy, func(x *WorkItem) bool { return x.ReadyBy == w.ReadyBy && x.ReadyOn == w.ReadyOn }))
+		}
+		if (w.Status == WorkDone || w.Status == WorkDropped) && (was == nil || was.Status != w.Status) {
+			var emails []string
+			for _, d := range p.Config.Deciders {
+				emails = append(emails, d.Emails...)
+			}
+			add(workAuthor(g, base, w, emails, w.Status, "one of the deciders", func(x *WorkItem) bool { return x.Status == w.Status }))
+		}
+	}
+
 	// 3. Account for the system from the base branch's lock, not this branch's.
+	// And hold work items to what a person agreed to there, unless a person
+	// agreed to them again on this branch.
 	if data, err := g.show(base, LockFile); err == nil {
 		if baseLock, err := parseLock(data); err == nil {
 			shadow := *p
 			shadow.Lock, shadow.HasLock = baseLock, true
 			for _, f := range shadow.Evaluate().Findings {
-				if f.Rule == RuleUnaccounted || f.Rule == RuleDiffers {
+				if f.Rule == RuleUnaccounted || f.Rule == RuleDiffers || (f.Rule == RuleReadyChanged && !agreedHere[f.File]) {
 					add(f)
 				}
 			}
@@ -160,6 +189,25 @@ func (p *Project) CheckBase(base string) ([]Finding, error) {
 	}
 	sortFindings(out)
 	return out, nil
+}
+
+// workAuthor checks that the commit which first shows a work item the way it is
+// now was made by one of emails. It returns a zero Finding when it was.
+func workAuthor(g gitAt, base string, w *WorkItem, emails []string, what, who string, now func(*WorkItem) bool) Finding {
+	if len(emails) == 0 {
+		return Finding{Rule: RuleDecidedBy, Severity: Error, File: w.File, Message: fmt.Sprintf("work item %s is %s, and accord.json lists no address for %s, so it cannot be shown that a person did it", w.ID, what, who), Fix: "A person adds the decider's commit address under deciders[].emails in accord/accord.json."}
+	}
+	author, name, found := g.decidedBy(base, w.File, func(data []byte) bool {
+		x, _ := parseWork(w.File, data)
+		return x != nil && now(x)
+	})
+	switch {
+	case !found:
+		return Finding{Rule: RuleDecidedBy, Severity: Warning, File: w.File, Message: fmt.Sprintf("work item %s is %s in the working tree and not committed yet", w.ID, what), Fix: "The person who did it commits it. Who did it is checked from the commit."}
+	case !hasEmail(emails, author):
+		return Finding{Rule: RuleDecidedBy, Severity: Error, File: w.File, Message: fmt.Sprintf("work item %s is %s, but the commit that did it is by %s <%s>", w.ID, what, name, author), Fix: fmt.Sprintf("Take that commit out. A person runs `accord ready %s`, `accord work done %s` or `accord work drop %s` and commits it themselves.", w.ID, w.ID, w.ID)}
+	}
+	return Finding{}
 }
 
 func hasEmail(list []string, email string) bool {

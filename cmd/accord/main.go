@@ -46,12 +46,14 @@ func init() {
 		{"snapshot", "[--check]", "Write the current data model from the code, with the project's snapshot command", cmdSnapshot},
 		{"sync", "", "Record in accord.lock what the rules allow: explained changes, landed changes, new dependencies", cmdSync},
 		{"check", "[--json] [--base commit]", "Apply every rule. Exit 1 when one is broken. This is the gate", cmdCheck},
-		{"status", "", "What is waiting: open decisions, planned changes, things to look at again", cmdStatus},
+		{"status", "[--json]", "What is waiting: open decisions, planned changes, things to look at again, work", cmdStatus},
 		{"show", "[reference | kind]", "List what exists and can be referred to, or everything known about one thing", cmdShow},
 		{"class", "<add|change|remove> <reference> [attribute...]", "Say what a change needs before you make it: nothing, a notice or a decision", cmdClass},
 		{"raise", "[--notice] \"title\"", "Start a decision for a person, or a notice of a change an agent may make", cmdRaise},
 		{"decide", "<number> <option> | adr:<number> accept|reject", "Record the decider's choice on a decision or an ADR. For a person at a terminal only", cmdDecide},
 		{"withdraw", "<number> --reason \"...\"", "Close an open decision whose question went away", cmdWithdraw},
+		{"work", "[next | show <number> | new \"title\" | start <number> | review <number> | done <number> | drop <number> --reason \"...\"] [--json]", "The work items: what to build next, and moving one through doing and review. Done and drop are a person's", cmdWork},
+		{"ready", "<number> [--by name]", "Make a work item ready to build. For a person at a terminal only", cmdReady},
 		{"confirm", "<reference>...", "Record that something was looked at again after what it depends on changed", cmdConfirm},
 		{"build", "[--out dir]", "Write the interface as a static site, for hosting", cmdBuild},
 		{"serve", "[--addr host:port]", "Open the interface locally. It reloads when the repository changes", cmdServe},
@@ -244,6 +246,15 @@ func overview(p *project.Project, res *project.Result) string {
 			}
 		}
 		parts = append(parts, fmt.Sprintf("%s (%d proposed)", plural(len(p.ADRs), "ADR", "ADRs"), proposed))
+	}
+	if len(p.Work) > 0 {
+		ready := 0
+		for _, w := range p.Work {
+			if w.Status == project.WorkReady {
+				ready++
+			}
+		}
+		parts = append(parts, fmt.Sprintf("%s (%d ready)", plural(len(p.Work), "work item", "work items"), ready))
 	}
 	return strings.Join(parts, ", ")
 }

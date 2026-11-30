@@ -23,6 +23,7 @@ type Project struct {
 	Decisions []*Decision
 	ADRs      []*ADR
 	Docs      []*Doc
+	Work      []*WorkItem
 	Lock      *Lock
 	HasLock   bool
 
@@ -46,6 +47,7 @@ func Load(root string) (*Project, error) {
 	p.loadDecisions()
 	p.loadADRs()
 	p.loadDocs()
+	p.loadWork()
 	p.Lock, p.HasLock, err = loadLock(root)
 	if err != nil {
 		return nil, err
