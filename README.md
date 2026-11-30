@@ -10,19 +10,27 @@ It gives them one picture of the system, taken from the code:
   are today, with what is **drafted** and what is **planned** drawn on top;
 - the **decisions** an agent has raised and that wait for a named person;
 - the **log** of what was decided, by whom, and what it changed;
-- the **guide** for end users, which goes stale when what it describes changes.
+- the **guide** for end users, which goes stale when what it describes changes;
+- the **work items**: what to build next, in order, each next to the decisions
+  it builds from.
 
 And it holds everyone to a few hard rules: the system changes only when a
 decision or a notice accounts for it, only the named decider decides, a decided
-decision is never edited, and whatever depends on something that changed has to
-be looked at again before the check passes.
+decision is never edited, whatever depends on something that changed has to
+be looked at again before the check passes, and only a person makes work ready
+or calls it done.
 
 It is a folder in the repository, a command that checks it, and instructions
 that teach coding agents to keep it true. The interface is a rendering of the
 repository and nothing else: it opens locally, or is hosted as static files.
 
-accord is not a tracker. It has no assignees, priorities or due dates. It tracks
-what the system is and what was decided about it. Work belongs in Jira.
+accord keeps work items, and is not a tracker. A work item says what to build,
+what done means and which decisions it needs. It has no assignee, priority,
+estimate, due date, sprint or comment thread: its number is its place in the
+queue. Anyone drafts one, a person makes it ready, a coding agent takes the next
+ready one with `accord work next`, and a person says when it is done. An item
+whose decision is still open is blocked until the decision is made. Planning,
+reporting and everything else a tracker does stays in the project's tracker.
 
 `accord` is a working name.
 
@@ -37,7 +45,8 @@ cd examples/toolshed             # a tool library's lending desk
 ```
 
 The example has decisions in every state: two open, one decided and half built,
-one built, one notice, one withdrawn.
+one built, one notice, one withdrawn. It has three work items: one done, one
+ready and blocked on an open decision, one draft.
 
 ## In a project
 
@@ -50,13 +59,17 @@ decision, the rules, how they are enforced, and how to set a project up.
 
 | Command | What it does |
 | --- | --- |
-| `accord status` | What is waiting: open decisions, planned changes, things to look at again |
+| `accord status` | What is waiting: open decisions, planned changes, things to look at again, work. `--json` |
 | `accord show [reference]` | What exists and can be referred to, or everything about one thing |
 | `accord class <change>` | What a change needs before it is made: nothing, a notice or a decision |
 | `accord raise "question"` | Start a decision for a person. `--notice` logs a change an agent may make |
 | `accord decide NNNN <option>` | Record the decider's choice. A person at a terminal only |
 | `accord withdraw NNNN` | Close an open decision whose question went away |
 | `accord confirm <reference>` | Record that something was looked at again |
+| `accord work` | The work items by state, and which are blocked. `next`, `show NNNN`, `new "title"` |
+| `accord work start NNNN` | Start building an item: ready to doing. `review NNNN` hands it back |
+| `accord ready NNNN` | Make a work item ready to build. A person at a terminal only |
+| `accord work done NNNN` | Accept a reviewed item. `drop NNNN --reason "..."` closes one unbuilt. A person only |
 | `accord snapshot` | Write today's data model from the database |
 | `accord sync` | Record in the lock what the rules allow |
 | `accord check` | Apply every rule. `--base origin/main` adds what only history shows. This is the gate |
