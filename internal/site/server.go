@@ -142,7 +142,17 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	if s.Now != nil {
 		now = s.Now
 	}
-	d, err := project.Decide(s.Root, project.DecideInput{ID: in.ID, Option: in.Option, By: in.By, Note: in.Note, On: now()})
+	input := project.DecideInput{ID: in.ID, Option: in.Option, By: in.By, Note: in.Note, On: now()}
+	if strings.HasPrefix(in.ID, "adr:") {
+		file, err := project.DecideADR(s.Root, input)
+		if err != nil {
+			reply(http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		reply(http.StatusOK, map[string]string{"file": file})
+		return
+	}
+	d, err := project.Decide(s.Root, input)
 	if err != nil {
 		reply(http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
@@ -202,7 +212,7 @@ func (s *Server) fingerprint() string {
 		}
 		return nil
 	})
-	for _, file := range project.SourceFiles(s.Root) {
+	for _, file := range append(project.SourceFiles(s.Root), project.ADRFiles(s.Root)...) {
 		stat(filepath.Join(s.Root, file))
 	}
 	sort.Strings(entries)

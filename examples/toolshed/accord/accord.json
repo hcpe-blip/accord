@@ -22,6 +22,7 @@
     {"when": "entity:api.loans", "recheck": "endpoint:GET /loans", "why": "the endpoint serves the view"},
     {"when": "entity:api.tools", "recheck": "endpoint:GET /tools", "why": "the endpoint serves the view"}
   ],
+  "adrs": "docs/adr/*.md",
   "repository": {
     "url": "https://git.example/toolshed/lending",
     "branch": "main"

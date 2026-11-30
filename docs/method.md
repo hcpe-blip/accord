@@ -57,6 +57,7 @@ accord/
   current/model.json     today's data model                                  (accord snapshot)
   decisions/NNNN-*.md    one decision or notice per file                     (agents raise, people decide)
   docs/*.md              the guide for end users                             (agents and people)
+docs/adr/NNNN-*.md       the technical decisions, where the project keeps them (agents propose, people decide)
   accord.lock            what has been accounted for                         (accord sync, decide, confirm)
   AGENTS.md              the instructions for coding agents                  (accord init)
 ```
@@ -194,6 +195,38 @@ Getting this right is what keeps the method fast. Too strict, and people are
 asked so often that they stop answering. Too loose, and stakeholders are
 surprised. Start strict and relax what turns out to be noise.
 
+## Technical decisions
+
+Not every decision is a stakeholder's. Which runtime, which library, how the
+checks work: these are engineering choices, written by and for the people who
+build the system, and most projects already keep them as architecture decision
+records (ADRs) in their own folder. They change nothing accord can compare with
+the system, so they do not belong in the decision log a sponsor reads: a person
+asked engineering questions stops answering.
+
+What they lack without accord is a sign-off. An ADR that says "Proposed" for
+months, a "Deciders: TBD" nobody fills in, an agent that builds what an ADR
+proposes because nothing says it may not, an accepted ADR quietly rewritten.
+So accord gives ADRs the same rules as decisions, and nothing more:
+
+- `"adrs": "docs/adr/*.md"` in `accord.json` tells accord where they are. Files
+  whose name does not start with four digits (a README, a template) are left alone.
+- An ADR has a field list under its title: `* **Status**:` (Proposed, Accepted or
+  Rejected), `* **Date**:`, `* **Deciders**:` (people from `accord.json`), and
+  optionally `* **Supersedes**:`.
+- One of its deciders settles it, once, with `accord decide adr:NNNN accept` (or
+  `reject`) or on the page. accord writes `* **Decided**: <date> by <name>` and
+  takes the file's hash into the lock.
+- A settled ADR is never edited. A later accepted ADR that names it under
+  Supersedes replaces it, and the page shows it as superseded. Nobody marks it so
+  by hand.
+- A decision that rests on an ADR names it under `builds_on: [adr:0005]`, and the
+  page links the two both ways.
+
+The page shows ADRs under **Technical**, apart from the decision log: the
+stakeholders can see why the system is built the way it is without being asked
+about it.
+
 ## The rules
 
 `accord check` applies them. `accord rules` prints them. They come in four groups.
@@ -207,6 +240,8 @@ surprised. Start strict and relax what turns out to be noise.
 | An open decision | Any time, by whoever raised it |
 | The outcome of a decision | The named decider records it, once |
 | A decided or withdrawn decision | Never |
+| The outcome of an ADR | One of its deciders records it, once |
+| An accepted or rejected ADR | Never |
 | `accord.json` | A person changes it |
 | `accord.lock` | `accord sync`, `decide` or `confirm` writes it |
 
@@ -248,9 +283,10 @@ question about it puts the old answers on the table.
 
 ### 4. The files are well formed
 
-Decisions and pages follow the fixed format, references point at things that
-exist, proposed changes fit the system, and every decision for a person has a
-question, at least two options, a recommendation and a decider.
+Decisions, ADRs and pages follow the fixed format, references point at things
+that exist, proposed changes fit the system, every decision for a person has a
+question, at least two options, a recommendation and a decider, and every
+proposed ADR names a decider from `accord.json`.
 
 ## The lock
 
@@ -272,9 +308,9 @@ could let through.
 | Layer | Where | What it does |
 | --- | --- | --- |
 | Instructions | `accord/AGENTS.md` | Teaches the agent the method: classify first, raise instead of building, never decide |
-| Hooks | The agent's harness runs `accord hook` | Stops an edit to the lock, the snapshot, the config or a decided decision, and stops `accord decide`, at the moment the agent tries. Sends the agent back once if it finishes with the check failing |
+| Hooks | The agent's harness runs `accord hook` | Stops an edit to the lock, the snapshot, the config, a decided decision or a settled ADR, an edit that writes an outcome into a decision or an ADR, and `accord decide`, at the moment the agent tries. Sends the agent back once if it finishes with the check failing |
 | The check | `accord check`, locally and in the project's own checks | Every rule above, from the files as they are |
-| The base check | `accord check --base origin/main` in CI | What only history shows: a settled decision that was rewritten, a decision "decided" in a commit that is not its decider's, a change the main branch's lock does not account for |
+| The base check | `accord check --base origin/main` in CI | What only history shows: a settled decision or ADR that was rewritten, a decision or ADR settled in a commit that is not its decider's, a change the main branch's lock does not account for |
 
 The first two make the right thing the easy thing. The last two are the gate.
 The base check is the one that cannot be talked around, because the base commit

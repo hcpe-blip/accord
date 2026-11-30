@@ -1042,8 +1042,9 @@ func TestBaseCheckSeesARewrittenRecord(t *testing.T) {
 	if start < 0 {
 		t.Fatal("the lock has no hash for 0002")
 	}
-	end := start + strings.Index(lock[start:], "\n")
-	s.write("accord/accord.lock", lock[:start]+`"0002": "sha256:`+hex.EncodeToString(sum[:])+`"`+lock[end:])
+	start += len(`"0002": "sha256:`)
+	end := start + strings.Index(lock[start:], `"`)
+	s.write("accord/accord.lock", lock[:start]+hex.EncodeToString(sum[:])+lock[end:])
 	s.ok("check")
 	out := s.fails("check", "--base", "main")
 	want(t, out, "decided-changed", "decision 0002 is decided on main and was changed here", "git checkout main -- accord/decisions/0002-late-returns.md")

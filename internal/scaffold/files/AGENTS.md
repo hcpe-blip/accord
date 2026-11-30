@@ -148,6 +148,7 @@ last line. If it cannot pass because a person has to act, say exactly that.
 | `stale` on a page | Something the page describes changed | Read the page against the change, correct it, then `accord confirm doc:<page>` |
 | `stale` on an open decision | The ground moved under a question | Check the question, options and changes still hold, correct them, then `accord confirm decision:NNNN` |
 | `stale` on a decided decision | A decision was made before something changed | Tell the decider. You do not confirm it |
+| `decided-changed` on an ADR | A settled ADR was edited | Restore it from git. To change course, write a new ADR with `* **Supersedes**:` |
 | `stale` on a chart, a view or an endpoint | Something it depends on changed | Check it is still right, change it if not, then `accord confirm <reference>` |
 | `prior-decision` | An earlier decision shaped what yours touches | Read it. Add it to `builds_on` or `supersedes` |
 | `needs-decision` | A notice carries more than the policy allows | Take the change out and raise a decision |
@@ -168,12 +169,13 @@ last line. If it cannot pass because a person has to act, say exactly that.
 ## What you never do
 
 - **Decide.** Never run `accord decide`, never write `status: decided`, `decided:`,
-  `decided_by:` or `decided_on:`, and never confirm a decided decision. Deciding
+  `decided_by:` or `decided_on:`, never set an ADR's status to Accepted or Rejected
+  or write its `Decided` line, and never confirm a decided decision. Deciding
   belongs to the person named as decider.
 - **Build ahead of a decision.** Nothing an option of an open decision would
   change is built before that decision is decided, and then only the chosen option.
-- **Edit a decided decision.** To reverse or amend it, raise a new decision that
-  supersedes it.
+- **Edit a decided decision or a settled ADR.** To reverse or amend it, raise a new
+  decision, or write a new ADR, that supersedes it.
 - **Edit `accord.json`, `accord.lock` or anything under `current/`.**
 - **Make a finding go away without fixing it.** Do not delete a decision, a page,
   a link or a reference to get to green, do not reword a notice into something
@@ -181,6 +183,38 @@ last line. If it cannot pass because a person has to act, say exactly that.
 
 If a rule stops you from doing what the user asked, say which rule and what it
 needs. Do not look for a way around it.
+
+## Technical decisions (ADRs)
+
+When `accord.json` sets `adrs` (such as `"adrs": "docs/adr/*.md"`), accord also
+keeps the project's architecture decision records: the engineering choices
+(a runtime, a library, how the checks work) that change nothing stakeholders see
+in the data model, the statecharts or the API. They are written for the people
+who build the system, in the project's own ADR format, and they get the same
+sign-off as a decision:
+
+```markdown
+# 5. A Web Frontend in the Monolith
+
+* **Status**: Proposed
+* **Date**: 2026-11-30
+* **Deciders**: Hans-Christian
+* **Supersedes**: ADR 0002
+```
+
+- You write an ADR with `* **Status**: Proposed` and a decider from `accord.json`
+  under `* **Deciders**:`. Its decider accepts or rejects it with
+  `accord decide adr:NNNN accept`, or on the page `accord serve` opens. accord
+  writes `* **Decided**: <date> by <name>`.
+- **You never write `Accepted`, `Rejected` or a `Decided` line**, and you never
+  build what a proposed ADR proposes. Do other work, and in your final message name
+  each ADR that is waiting, and for whom.
+- A settled ADR is never edited, and never marked superseded by hand. To change
+  course, write a new ADR with `* **Supersedes**: NNNN`. Once it is accepted,
+  accord shows the old one as superseded.
+- A decision that rests on an engineering choice names it: `builds_on: [adr:0005]`.
+- Do not raise a decision for an engineering choice, and do not write an ADR for
+  something stakeholders would notice: that is a decision.
 
 ## Pages for end users
 

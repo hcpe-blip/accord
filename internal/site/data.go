@@ -27,6 +27,7 @@ type Data struct {
 	Charts    []Chart             `json:"charts"`
 	API       API                 `json:"api"`
 	Decisions []Decision          `json:"decisions"`
+	ADRs      []ADR               `json:"adrs"`
 	Docs      []Doc               `json:"docs"`
 	Elements  map[string]*Element `json:"elements"`
 	Findings  []project.Finding   `json:"findings"`
@@ -205,6 +206,7 @@ type Decision struct {
 	DecidedBy      string   `json:"decidedBy,omitempty"`
 	DecidedOn      string   `json:"decidedOn,omitempty"`
 	BuildsOn       []string `json:"buildsOn,omitempty"`
+	BuildsOnADRs   []string `json:"buildsOnAdrs,omitempty"`
 	Supersedes     []string `json:"supersedes,omitempty"`
 	SupersededBy   string   `json:"supersededBy,omitempty"`
 	Stale          []string `json:"stale,omitempty"` // why it has to be looked at again
@@ -222,6 +224,28 @@ type Decision struct {
 	Affects        []string `json:"affects,omitempty"`
 	Impact         []string `json:"impact,omitempty"`
 	Ready          bool     `json:"ready,omitempty"` // open, and nothing stands in the way of deciding it
+}
+
+// ADR is an architecture decision record: an engineering decision, shown for
+// the record and signed off by a decider like any other decision.
+type ADR struct {
+	ID           string             `json:"id"`
+	Title        string             `json:"title"`
+	Status       string             `json:"status"`    // proposed, accepted or rejected
+	Effective    string             `json:"effective"` // the same, or superseded
+	SupersededBy string             `json:"supersededBy,omitempty"`
+	Supersedes   []string           `json:"supersedes,omitempty"`
+	Date         string             `json:"date"`
+	Deciders     []string           `json:"deciders"`
+	DecidedBy    string             `json:"decidedBy,omitempty"`
+	DecidedOn    string             `json:"decidedOn,omitempty"`
+	Note         string             `json:"note,omitempty"`
+	Fields       []project.ADRField `json:"fields"`
+	HTML         string             `json:"html"`
+	Summary      string             `json:"summary,omitempty"`
+	File         string             `json:"file"`
+	Decisions    []string           `json:"decisions,omitempty"` // decisions that build on it
+	Ready        bool               `json:"ready,omitempty"`     // proposed, and nothing stands in the way of deciding it
 }
 
 type Option struct {
@@ -317,6 +341,7 @@ func Build(p *project.Project, res *project.Result) (*Data, error) {
 	}
 	b.api()
 	b.decisions()
+	b.adrs()
 	b.docs()
 	b.connections()
 	return b.d, nil
@@ -406,7 +431,7 @@ func (b *builder) decisions() {
 			ID: d.ID, Title: d.Title, Class: d.Class, Status: d.Status, Effective: st.Effective, Phase: st.Phase, File: d.File,
 			Raised: d.Raised, RaisedBy: d.RaisedBy, Decider: d.Decider, Recommended: d.Recommended,
 			Decided: d.Decided, DecidedBy: d.DecidedBy, DecidedOn: d.DecidedOn,
-			BuildsOn: d.BuildsOn, Supersedes: d.Supersedes, SupersededBy: st.SupersededBy,
+			BuildsOn: d.BuildsOn, BuildsOnADRs: d.BuildsOnADRs, Supersedes: d.Supersedes, SupersededBy: st.SupersededBy,
 			Question: markdown.Render(d.Question), Context: markdown.Render(d.Context),
 			Recommendation: markdown.Render(d.Recommendation), Outcome: markdown.Render(d.Outcome), Notes: markdown.Render(d.Notes),
 			WhatChanged: markdown.Render(d.WhatChanged), Why: markdown.Render(d.Why),
@@ -539,6 +564,73 @@ func (b *builder) change(op project.Op, landed bool) Change {
 		c.Text = "Change the " + strings.Join(keys, " and ") + " of " + what
 	}
 	return c
+}
+
+func (b *builder) adrs() {
+	for _, a := range b.p.ADRs {
+		st := b.res.ADRs[a.ID]
+		out := ADR{
+			ID: a.ID, Title: a.Title, Status: a.Status, Effective: st.Effective, SupersededBy: st.SupersededBy,
+			Supersedes: a.Supersedes, Date: a.Date, Deciders: a.Deciders, DecidedBy: a.DecidedBy, DecidedOn: a.DecidedOn,
+			Note: a.Note, Fields: a.Fields, HTML: markdown.Render(a.Body), File: a.File,
+			Summary: firstSentence(markdown.PlainText(contextOf(a.Body))),
+		}
+		if out.Deciders == nil {
+			out.Deciders = []string{}
+		}
+		for _, d := range b.p.Decisions {
+			for _, id := range d.BuildsOnADRs {
+				if id == a.ID {
+					out.Decisions = append(out.Decisions, d.ID)
+				}
+			}
+		}
+		if a.Status == project.ADRProposed {
+			out.Ready = len(a.Deciders) > 0
+			for _, f := range b.res.Findings {
+				if f.Severity == project.Error && (f.File == a.File || f.Subject == "adr:"+a.ID) {
+					out.Ready = false
+				}
+			}
+		}
+		b.d.ADRs = append(b.d.ADRs, out)
+		b.d.Elements[string(ref.ADROf(a.ID))] = &Element{Kind: "adr", Label: "ADR " + a.ID + " " + a.Title, Where: "/adrs/" + a.ID}
+	}
+	if b.d.ADRs == nil {
+		b.d.ADRs = []ADR{}
+	}
+}
+
+// contextOf returns the first section of an ADR's body that says why it was
+// written, for the one-line summary in lists: "Context", else the first section.
+func contextOf(body string) string {
+	_, heads := splitSections(body)
+	for _, h := range heads {
+		if strings.HasPrefix(strings.ToLower(h.name), "context") {
+			return h.text
+		}
+	}
+	if len(heads) > 0 {
+		return heads[0].text
+	}
+	return body
+}
+
+type section struct{ name, text string }
+
+func splitSections(body string) (before string, out []section) {
+	var pre []string
+	for _, line := range strings.Split(body, "\n") {
+		switch {
+		case strings.HasPrefix(line, "## "):
+			out = append(out, section{name: strings.TrimSpace(line[3:])})
+		case len(out) == 0:
+			pre = append(pre, line)
+		default:
+			out[len(out)-1].text += line + "\n"
+		}
+	}
+	return strings.Join(pre, "\n"), out
 }
 
 func (b *builder) docs() {

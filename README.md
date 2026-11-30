@@ -10,7 +10,9 @@ It gives them one picture of the system, taken from the code:
   are today, with what is **drafted** and what is **planned** drawn on top;
 - the **decisions** an agent has raised and that wait for a named person;
 - the **log** of what was decided, by whom, and what it changed;
-- the **guide** for end users, which goes stale when what it describes changes.
+- the **guide** for end users, which goes stale when what it describes changes;
+- the **technical decisions** (the project's ADRs), signed off by a named person
+  like any other decision, and shown apart from the stakeholders' log.
 
 And it holds everyone to a few hard rules: the system changes only when a
 decision or a notice accounts for it, only the named decider decides, a decided
@@ -37,7 +39,8 @@ cd examples/toolshed             # a tool library's lending desk
 ```
 
 The example has decisions in every state: two open, one decided and half built,
-one built, one notice, one withdrawn.
+one built, one notice, one withdrawn. It also has two technical decisions in
+`docs/adr/`: one accepted, one waiting.
 
 ## In a project
 
@@ -55,6 +58,7 @@ decision, the rules, how they are enforced, and how to set a project up.
 | `accord class <change>` | What a change needs before it is made: nothing, a notice or a decision |
 | `accord raise "question"` | Start a decision for a person. `--notice` logs a change an agent may make |
 | `accord decide NNNN <option>` | Record the decider's choice. A person at a terminal only |
+| `accord decide adr:NNNN accept` | Accept (or `reject`) a technical decision. Its decider only |
 | `accord withdraw NNNN` | Close an open decision whose question went away |
 | `accord confirm <reference>` | Record that something was looked at again |
 | `accord snapshot` | Write today's data model from the database |

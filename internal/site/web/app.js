@@ -29,9 +29,10 @@
     return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   };
   const decision = (id) => D.decisions.find((d) => d.id === id);
+  const adr = (id) => (D.adrs || []).find((a) => a.id === id);
   const refLink = (ref, label) => `<a class="ref" href="#/ref/${enc(ref)}">${esc(label ?? ref)}</a>`;
   const elementLabel = (ref) => (D.elements[ref] ? D.elements[ref].label : ref.slice(ref.indexOf(':') + 1));
-  const kindWord = { entity: 'Table', field: 'Field', chart: 'Process', state: 'State', transition: 'Move', endpoint: 'Endpoint', doc: 'Page', decision: 'Decision' };
+  const kindWord = { entity: 'Table', field: 'Field', chart: 'Process', state: 'State', transition: 'Move', endpoint: 'Endpoint', doc: 'Page', decision: 'Decision', adr: 'Technical decision' };
 
   // Which pending changes are drawn right now.
   function visible(p) {
@@ -98,7 +99,7 @@
   function followRef(ref) {
     const el = D.elements[ref];
     if (!el) { go('/'); return; }
-    if (el.kind === 'decision' || el.kind === 'doc') { state.selected = null; go(el.where); return; }
+    if (el.kind === 'decision' || el.kind === 'doc' || el.kind === 'adr') { state.selected = null; go(el.where); return; }
     state.selected = ref;
     go(el.where);
   }
@@ -107,14 +108,16 @@
 
   function shell(r, body) {
     const open = D.decisions.filter((d) => d.status === 'open').length;
+    const proposed = (D.adrs || []).filter((a) => a.status === 'proposed').length;
     const nav = [
       ['overview', '/', 'Overview'],
       ['model', '/model', 'Data model'],
       ['processes', '/processes', 'Processes'],
       ['api', '/api', 'API'],
       ['decisions', '/decisions', 'Decisions' + (open ? `<span class="count" title="${open} waiting for a decision">${open}</span>` : '')],
+      ['adrs', '/adrs', 'Technical' + (proposed ? `<span class="count" title="${proposed} waiting for a decision">${proposed}</span>` : '')],
       ['guide', '/guide', 'Guide'],
-    ].filter(([name]) => (name !== 'model' || D.model.entities.length) && (name !== 'processes' || D.charts.length) && (name !== 'api' || D.api.endpoints.length) && (name !== 'guide' || D.docs.length));
+    ].filter(([name]) => (name !== 'model' || D.model.entities.length) && (name !== 'processes' || D.charts.length) && (name !== 'api' || D.api.endpoints.length) && (name !== 'adrs' || (D.adrs || []).length) && (name !== 'guide' || D.docs.length));
     const themeNow = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     return `
       <header class="top">
@@ -138,6 +141,7 @@
     const recent = D.decisions.filter((d) => d.status === 'decided' || d.status === 'noted')
       .sort((a, b) => (b.decidedOn || b.raised).localeCompare(a.decidedOn || a.raised)).slice(0, 4);
     const stalePages = D.docs.filter((d) => (d.stale || []).length);
+    const techWaiting = (D.adrs || []).filter((a) => a.status === 'proposed');
 
     const waiting = open.length ? `<ul class="waiting">${open.map((d) => `
         <li>
@@ -193,6 +197,8 @@
           ${recent.length ? `<h2>Recently settled</h2>
           <ul class="plain">${recent.map((d) => `<li><a href="#/decisions/${d.id}">${esc(d.title)}</a><span class="sub">${d.status === 'noted' ? `Noted ${fmtDate(d.raised)} by ${esc(d.raisedBy)}` : `${esc(optionTitle(d, d.decided))}. ${esc(d.decidedBy)}, ${fmtDate(d.decidedOn)}`}</span></li>`).join('')}</ul>
           <p class="small"><a href="#/decisions">The whole log</a></p>` : ''}
+          ${techWaiting.length ? `<h2>Technical decisions waiting</h2>
+          <ul class="plain">${techWaiting.map((a) => `<li><a href="#/adrs/${a.id}">${esc(a.title)}</a><span class="sub">For ${esc(a.deciders.join(' or ') || 'nobody yet')}, proposed ${fmtDate(a.date)}.</span></li>`).join('')}</ul>` : ''}
         </aside>
       </div>
     </div>`;
@@ -296,7 +302,8 @@
     }
 
     const related = [];
-    if ((d.buildsOn || []).length) related.push(['Builds on', d.buildsOn.map((x) => decisionLink(x)).join('<br>')]);
+    const bases = [...(d.buildsOn || []).map((x) => decisionLink(x)), ...(d.buildsOnAdrs || []).map((x) => adrLink(x))];
+    if (bases.length) related.push(['Builds on', bases.join('<br>')]);
     if ((d.supersedes || []).length) related.push(['Replaces', d.supersedes.map((x) => decisionLink(x)).join('<br>')]);
     if (d.supersededBy) related.push(['Replaced by', decisionLink(d.supersededBy)]);
     const laterOnes = D.decisions.filter((x) => (x.buildsOn || []).includes(d.id));
@@ -317,6 +324,106 @@
   }
 
   const decisionLink = (id) => { const x = decision(id); return `<a href="#/decisions/${esc(id)}">${esc(id)} ${esc(x ? x.title : '')}</a>`; };
+  const adrLink = (id) => { const x = adr(id); return `<a href="#/adrs/${esc(id)}">ADR ${esc(id)} ${esc(x ? x.title : '')}</a>`; };
+
+  // ---------- technical decisions (ADRs) ----------
+
+  function adrStatusText(a) {
+    switch (a.effective) {
+      case 'proposed': return `Proposed, waiting for ${a.deciders.join(' or ') || 'a decider to be named'}`;
+      case 'accepted': return 'Accepted';
+      case 'rejected': return 'Rejected';
+      case 'superseded': return `Superseded by ADR ${a.supersededBy}`;
+    }
+    return a.effective;
+  }
+
+  function adrTag(a) {
+    switch (a.effective) {
+      case 'proposed': return '<span class="tag drafted">Proposed</span>';
+      case 'accepted': return '<span class="tag built">Accepted</span>';
+      case 'rejected': return '<span class="tag quiet">Rejected</span>';
+      case 'superseded': return '<span class="tag quiet">Superseded</span>';
+    }
+    return '';
+  }
+
+  function viewADRs() {
+    const list = (D.adrs || []);
+    const proposed = list.filter((a) => a.status === 'proposed');
+    const settled = list.filter((a) => a.status !== 'proposed').slice().sort((a, b) => b.id.localeCompare(a.id));
+    return `<div class="page">
+      <h1>Technical decisions</h1>
+      <p class="lede">How the system is built, and why: the engineering choices behind it, written by the people who build it. Each one is accepted or rejected by a named person, and never edited afterwards: a later one replaces it.</p>
+      <h2>Waiting for a decision</h2>
+      ${proposed.length ? `<table class="log"><thead><tr><th>No.</th><th>Proposal</th><th>For</th><th>Proposed</th><th></th></tr></thead><tbody>
+        ${proposed.map((a) => `<tr><td class="no">${a.id}</td>
+          <td class="what"><a href="#/adrs/${a.id}">${esc(a.title)}</a><span class="sub">${esc(a.summary)}</span></td>
+          <td class="when">${esc(a.deciders.join(', ') || 'Nobody yet')}</td><td class="when">${fmtDate(a.date)}</td>
+          <td>${adrTag(a)}</td></tr>`).join('')}
+        </tbody></table>` : '<p class="empty">Nothing is waiting.</p>'}
+      <h2>The record</h2>
+      ${settled.length ? `<table class="log"><thead><tr><th>No.</th><th>What was settled</th><th>By</th><th>On</th><th></th></tr></thead><tbody>
+        ${settled.map((a) => `<tr class="${a.effective}"><td class="no">${a.id}</td>
+          <td class="what"><a href="#/adrs/${a.id}">${esc(a.title)}</a><span class="sub">${esc(a.summary)}</span></td>
+          <td class="when">${esc(a.decidedBy || '')}</td><td class="when">${fmtDate(a.decidedOn || a.date)}</td>
+          <td>${adrTag(a)}</td></tr>`).join('')}
+        </tbody></table>` : '<p class="empty">Nothing here yet.</p>'}
+    </div>`;
+  }
+
+  function viewADR(id) {
+    const a = adr(id);
+    if (!a) return `<div class="page"><p class="empty">There is no technical decision ${esc(id)}. <a href="#/adrs">All technical decisions</a></p></div>`;
+    const related = [];
+    if ((a.supersedes || []).length) related.push(['Replaces', a.supersedes.map((x) => adrLink(x)).join('<br>')]);
+    if (a.supersededBy) related.push(['Replaced by', adrLink(a.supersededBy)]);
+    if ((a.decisions || []).length) related.push(['Decisions built on it', a.decisions.map((x) => decisionLink(x)).join('<br>')]);
+    related.push(['Deciders', esc(a.deciders.join(', ') || 'Nobody yet')]);
+    if (a.decidedBy) related.push([cap(a.status), `${fmtDate(a.decidedOn)} by ${esc(a.decidedBy)}`]);
+    if (a.note) related.push(['Note', esc(a.note)]);
+    related.push(['Proposed', fmtDate(a.date)]);
+    related.push(['File', fileLink(a.file)]);
+    return `<div class="page narrow">
+      <a class="crumb" href="#/adrs">All technical decisions</a>
+      <div class="dhead"><span class="no">${a.id}</span><span>${esc(adrStatusText(a))}</span>${adrTag(a)}</div>
+      <h1>${esc(a.title)}</h1>
+      ${a.status === 'proposed' ? adrDecideBox(a) : ''}
+      <div class="prose">${a.html}</div>
+      <h2>For the record</h2>
+      <dl class="facts">${related.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    </div>`;
+  }
+
+  // Accepting or rejecting an ADR is written to the repository like any other
+  // decision, and only from a copy a person runs with `accord serve`.
+  function adrDecideBox(a) {
+    const key = 'adr:' + a.id;
+    if (!a.ready) {
+      return `<div class="decide howto"><h2>Not ready to be decided</h2><p>${a.deciders.length ? 'Something about this proposal has to be put right first.' : 'It names nobody who decides it yet.'} ${D.problems ? '<a href="#/problems">See what</a>.' : ''}</p></div>`;
+    }
+    if (D.mode !== 'local' || !D.canDecide) {
+      return `<div class="decide howto"><h2>How ${esc(a.deciders.join(' or '))} decides</h2>
+        <p>Deciding writes to the project's repository, so it is done from a copy of it. Either of these records the outcome:</p>
+        <pre><code>accord serve                       # then decide on this page
+accord decide adr:${esc(a.id)} accept           # or reject, straight from the terminal</code></pre>
+        <p class="muted small">The file is ${fileLink(a.file)}. Once decided it cannot be edited, only replaced by a later one.</p></div>`;
+    }
+    const f = state.deciding[key] || (state.deciding[key] = { option: '', note: '', sure: false, error: '', busy: false, by: a.deciders[0] });
+    const who = a.deciders.length === 1 ? esc(a.deciders[0]) : 'the decider chosen above';
+    return `<form class="decide" data-form="decide" data-decision="${key}">
+      <h2>Decide</h2>
+      <p class="muted">For ${esc(a.deciders.join(' or '))}. The outcome is written to the repository and cannot be edited afterwards, only replaced by a later technical decision.</p>
+      ${a.deciders.length > 1 ? `<label for="by-${a.id}">You are</label><select id="by-${a.id}" name="by">${a.deciders.map((n) => `<option${f.by === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input type="hidden" name="by" value="${esc(a.deciders[0])}">`}
+      <label>Your decision</label>
+      <label class="choice"><input type="radio" name="option" value="accept"${f.option === 'accept' ? ' checked' : ''}> <span>Accept it</span></label>
+      <label class="choice"><input type="radio" name="option" value="reject"${f.option === 'reject' ? ' checked' : ''}> <span>Reject it</span></label>
+      <label for="note-${a.id}">A sentence for the record <span class="muted" style="font-weight:400">(optional: why, or on what condition)</span></label>
+      <textarea id="note-${a.id}" name="note" rows="2">${esc(f.note)}</textarea>
+      <label class="choice" style="margin-top:.9rem"><input type="checkbox" name="sure"${f.sure ? ' checked' : ''}> <span>I am ${who} and this is my decision.</span></label>
+      <div class="row"><button class="btn primary" type="submit"${f.busy ? ' disabled' : ''}>Record the decision</button>${f.error ? `<span class="err">${esc(f.error)}</span>` : ''}</div>
+    </form>`;
+  }
 
   function fileLink(file) {
     if (!D.project.repoUrl) return `<code>${esc(file)}</code>`;
@@ -356,13 +463,14 @@ accord decide ${esc(d.id)} ${esc(d.recommended)}          # or straight from the
     f.option = data.get('option') || '';
     f.note = data.get('note') || '';
     f.sure = !!data.get('sure');
+    if (data.get('by')) f.by = data.get('by');
     f.error = '';
     if (!f.option) f.error = 'Choose an option first.';
     else if (!f.sure) f.error = 'Tick the box to confirm that the decision is yours.';
     if (f.error) { render(); return; }
     f.busy = true; render();
     try {
-      const res = await fetch('api/decide', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Accord': '1' }, body: JSON.stringify({ id, option: f.option, by: decision(id).decider, note: f.note }) });
+      const res = await fetch('api/decide', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Accord': '1' }, body: JSON.stringify({ id, option: f.option, by: f.by || decision(id).decider, note: f.note }) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error || 'The decision was not recorded.');
       delete state.deciding[id];
@@ -720,6 +828,7 @@ accord decide ${esc(d.id)} ${esc(d.recommended)}          # or straight from the
       case 'processes': body = viewProcess(r.arg); break;
       case 'api': body = viewAPI(); break;
       case 'decisions': body = r.arg ? viewDecision(r.arg) : viewDecisions(); break;
+      case 'adrs': body = r.arg ? viewADR(r.arg) : viewADRs(); break;
       case 'guide': body = viewGuide(r.arg); break;
       case 'problems': body = viewProblems(); break;
       default: body = viewOverview();
@@ -735,7 +844,7 @@ accord decide ${esc(d.id)} ${esc(d.recommended)}          # or straight from the
       const el = D.elements[ref];
       if (!el) { a.removeAttribute('href'); a.title = 'This is not in the system (any more).'; return; }
       if (a.textContent.trim() === ref) {
-        a.textContent = el.kind === 'decision' ? `decision ${el.label}` : el.kind === 'doc' ? el.label : `${(kindWord[el.kind] || '').toLowerCase()} ${el.label}`;
+        a.textContent = el.kind === 'decision' ? `decision ${el.label}` : el.kind === 'doc' || el.kind === 'adr' ? el.label : `${(kindWord[el.kind] || '').toLowerCase()} ${el.label}`;
       }
       a.dataset.label = '1';
       a.title = ref;
@@ -863,6 +972,7 @@ accord decide ${esc(d.id)} ${esc(d.recommended)}          # or straight from the
       const f = state.deciding[form.dataset.decision];
       const data = new FormData(form);
       f.option = data.get('option') || ''; f.sure = !!data.get('sure');
+      if (data.get('by')) f.by = data.get('by');
     }
   });
   app.addEventListener('input', (ev) => {

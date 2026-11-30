@@ -63,7 +63,8 @@
   },
   "decided": {
     "0001": "sha256:156091f0b808057e6da9402144cecd74395f51b31f9c6110355f9ca60d9cc9a9",
-    "0002": "sha256:470a2778cc33288a6a5350f36095bf2d80dc73740ff2c56895425b79886a0647"
+    "0002": "sha256:470a2778cc33288a6a5350f36095bf2d80dc73740ff2c56895425b79886a0647",
+    "adr:0001": "sha256:a6c7622525c99c4135685fea205a4a8a3b76f8806351bd28f779125b4f3ade15"
   },
   "landed": {
     "0001": ["add endpoint:POST /rpc/approve_loan","add field:lending.tool.replacement_cost","add state:loan/awaiting_approval","add state:loan/declined","add transition:loan/awaiting_approval/loan.approve/approved","add transition:loan/awaiting_approval/loan.decline/declined","add transition:loan/requested/loan.needs_approval/awaiting_approval"],
