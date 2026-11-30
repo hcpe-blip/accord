@@ -1,0 +1,29 @@
+{
+  "accord": 1,
+  "project": "Toolshed",
+  "description": "The lending desk of a neighbourhood tool library: members borrow tools, volunteers hand them out and take them back.",
+  "sources": {
+    "model": "accord/current/model.json",
+    "statecharts": ["statecharts/*.scxml"],
+    "api": "api/openapi.json"
+  },
+  "snapshot": {
+    "model": ["cat", "db/schema.json"]
+  },
+  "deciders": [
+    {"name": "Dana Whitfield", "role": "Programme lead", "emails": ["dana@toolshed.example"]},
+    {"name": "Marcus Lindqvist", "role": "Product owner", "emails": ["marcus@toolshed.example"]}
+  ],
+  "policy": {
+    "field.change.default": "notify"
+  },
+  "links": [
+    {"when": "entity:lending.loan", "recheck": "chart:loan", "why": "the chart is the life of a loan"},
+    {"when": "entity:api.loans", "recheck": "endpoint:GET /loans", "why": "the endpoint serves the view"},
+    {"when": "entity:api.tools", "recheck": "endpoint:GET /tools", "why": "the endpoint serves the view"}
+  ],
+  "repository": {
+    "url": "https://git.example/toolshed/lending",
+    "branch": "main"
+  }
+}

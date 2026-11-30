@@ -1,0 +1,214 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Toolshed lending API",
+    "version": "1.4.0",
+    "description": "What the member app and the volunteers' desk app call."
+  },
+  "paths": {
+    "/tools": {
+      "get": {
+        "summary": "List the tools in the catalogue",
+        "description": "Every tool on the shelf, with whether it can be borrowed right now.",
+        "tags": ["catalogue"],
+        "parameters": [
+          {"name": "category", "in": "query", "schema": {"type": "string"}, "description": "Only tools in this category."},
+          {"name": "available", "in": "query", "schema": {"type": "boolean"}, "description": "Only tools that can be borrowed now."}
+        ],
+        "responses": {
+          "200": {
+            "description": "The tools.",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Tool"}}}}
+          }
+        }
+      }
+    },
+    "/tools/{id}": {
+      "get": {
+        "summary": "Show one tool",
+        "tags": ["catalogue"],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The tool.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Tool"}}}
+          },
+          "404": {
+            "description": "No such tool.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/loans": {
+      "get": {
+        "summary": "List my loans",
+        "description": "The signed-in member's loans, newest first.",
+        "tags": ["loans"],
+        "parameters": [
+          {"name": "state", "in": "query", "schema": {"type": "string"}, "description": "Only loans in this state, such as out or overdue."}
+        ],
+        "responses": {
+          "200": {
+            "description": "The loans.",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Loan"}}}}
+          }
+        }
+      }
+    },
+    "/rpc/request_loan": {
+      "post": {
+        "summary": "Ask to borrow a tool",
+        "description": "Starts a loan. A tool that is cheap to replace is approved at once. Others wait for a volunteer.",
+        "tags": ["loans"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LoanRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "The new loan.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Loan"}}}
+          },
+          "409": {
+            "description": "The tool is not available, or the member is suspended.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/rpc/cancel_loan": {
+      "post": {
+        "summary": "Cancel a loan before the tool is collected",
+        "tags": ["loans"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LoanAction"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "The loan, now cancelled.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Loan"}}}
+          }
+        }
+      }
+    },
+    "/rpc/approve_loan": {
+      "post": {
+        "summary": "Approve or decline a waiting request",
+        "description": "For volunteers. Says yes or no to a request for a tool above the approval limit.",
+        "tags": ["desk"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Approval"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "The loan, now approved or declined.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Loan"}}}
+          }
+        }
+      }
+    },
+    "/rpc/collect_tool": {
+      "post": {
+        "summary": "Hand a tool to the member",
+        "description": "For volunteers. Marks the tool as out and sets the due date.",
+        "tags": ["desk"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LoanAction"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "The loan, now out.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Loan"}}}
+          }
+        }
+      }
+    },
+    "/rpc/return_tool": {
+      "post": {
+        "summary": "Take a tool back",
+        "description": "For volunteers. Puts the tool back on the shelf and records its condition.",
+        "tags": ["desk"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Return"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "The loan, now returned.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Loan"}}}
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Tool": {
+        "type": "object",
+        "description": "A tool in the catalogue.",
+        "required": ["id", "name", "category", "available"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "name": {"type": "string"},
+          "category": {"type": "string"},
+          "available": {"type": "boolean", "description": "True when it can be borrowed now."}
+        }
+      },
+      "Loan": {
+        "type": "object",
+        "description": "One loan of one tool.",
+        "required": ["id", "tool_name", "state"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "tool_name": {"type": "string"},
+          "state": {"type": "string", "description": "requested, awaiting_approval, approved, out, overdue, returned, declined or cancelled."},
+          "due_on": {"type": "string", "format": "date", "description": "Empty until the tool is collected."}
+        }
+      },
+      "LoanRequest": {
+        "type": "object",
+        "required": ["tool_id"],
+        "properties": {
+          "tool_id": {"type": "string", "format": "uuid"}
+        }
+      },
+      "LoanAction": {
+        "type": "object",
+        "required": ["loan_id"],
+        "properties": {
+          "loan_id": {"type": "string", "format": "uuid"}
+        }
+      },
+      "Approval": {
+        "type": "object",
+        "required": ["loan_id", "approved"],
+        "properties": {
+          "loan_id": {"type": "string", "format": "uuid"},
+          "approved": {"type": "boolean"},
+          "reason": {"type": "string", "description": "Shown to the member when the answer is no."}
+        }
+      },
+      "Return": {
+        "type": "object",
+        "required": ["loan_id"],
+        "properties": {
+          "loan_id": {"type": "string", "format": "uuid"},
+          "condition": {"type": "string", "description": "What the volunteer noticed, if anything."}
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": {"type": "string"}
+        }
+      }
+    }
+  }
+}

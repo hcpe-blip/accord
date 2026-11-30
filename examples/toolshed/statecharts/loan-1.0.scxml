@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" name="loan" version="1.0.0" initial="requested">
+
+  <!-- A member has asked for a tool. Nothing is reserved yet. -->
+  <state id="requested">
+    <!-- The tool is cheap to replace, so no volunteer has to look at the request. -->
+    <transition event="loan.approve" target="approved"/>
+    <!-- The tool costs more than the approval limit to replace. -->
+    <transition event="loan.needs_approval" target="awaiting_approval"/>
+    <transition event="loan.cancel" target="cancelled"/>
+  </state>
+
+  <!-- A volunteer has to say yes before the tool is set aside. -->
+  <state id="awaiting_approval">
+    <transition event="loan.approve" target="approved"/>
+    <transition event="loan.decline" target="declined"/>
+    <transition event="loan.cancel" target="cancelled"/>
+  </state>
+
+  <!-- The tool is set aside for the member, who has three days to collect it. -->
+  <state id="approved">
+    <onentry><script src="lending.reserve_tool"/></onentry>
+    <transition event="loan.collect" target="out"/>
+    <transition event="loan.cancel" target="cancelled"/>
+  </state>
+
+  <!-- The member has the tool. It is due back on the due date. -->
+  <state id="out">
+    <onentry><script src="lending.set_due_date"/></onentry>
+    <transition event="loan.return" target="returned"/>
+    <!-- Sent by the nightly job on the morning after the due date. -->
+    <transition event="loan.due_passed" target="overdue"/>
+  </state>
+
+  <!-- The due date has passed and the tool is not back. -->
+  <state id="overdue">
+    <transition event="loan.return" target="returned"/>
+  </state>
+
+  <!-- The tool is back on the shelf. -->
+  <final id="returned">
+    <onentry><script src="lending.release_tool"/></onentry>
+  </final>
+
+  <!-- A volunteer said no. -->
+  <final id="declined"/>
+
+  <!-- The member changed their mind before collecting the tool. -->
+  <final id="cancelled">
+    <onentry><script src="lending.release_tool"/></onentry>
+  </final>
+</scxml>

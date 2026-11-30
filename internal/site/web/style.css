@@ -1,0 +1,468 @@
+/* accord: the interface.
+
+   The look comes from the drafting table. The system as it is, is drawn in ink.
+   What a decision has settled but nobody has built yet is in blueprint blue.
+   What is only proposed is a redline: red, dashed, easy to strike. Things to
+   look at again get the highlighter. Every pending change carries a small
+   revision triangle with the number of its decision, the way a revised drawing
+   points at its revision table. In the dark the sheet turns into a blueprint. */
+
+:root {
+  --paper: #f5f6f8;
+  --sheet: #ffffff;
+  --ink: #17212f;
+  --graphite: #566273;
+  --faint: #8792a2;
+  --rule: #d9dee5;
+  --rule-strong: #b3bcc9;
+  --grid: rgba(23, 33, 47, .05);
+  --blueprint: #1650b8;
+  --blueprint-wash: #e9f0fc;
+  --redline: #c2332a;
+  --redline-wash: #fcecea;
+  --marker: #ffe37a;
+  --marker-ink: #4d3a00;
+  --built: #1c7449;
+  --focus: #1650b8;
+  --sans: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --measure: 68ch;
+}
+
+:root[data-theme="dark"] {
+  --paper: #0d2443;
+  --sheet: #12305a;
+  --ink: #edf3fc;
+  --graphite: #b3c5de;
+  --faint: #8199ba;
+  --rule: #26467a;
+  --rule-strong: #3f6199;
+  --grid: rgba(190, 215, 255, .07);
+  --blueprint: #9cc8ff;
+  --blueprint-wash: #1b4079;
+  --redline: #ff9384;
+  --redline-wash: #4b2b41;
+  --marker: #ffe37a;
+  --marker-ink: #3a2c00;
+  --built: #83dcae;
+  --focus: #9cc8ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0d2443;
+    --sheet: #12305a;
+    --ink: #edf3fc;
+    --graphite: #b3c5de;
+    --faint: #8199ba;
+    --rule: #26467a;
+    --rule-strong: #3f6199;
+    --grid: rgba(190, 215, 255, .07);
+    --blueprint: #9cc8ff;
+    --blueprint-wash: #1b4079;
+    --redline: #ff9384;
+    --redline-wash: #4b2b41;
+    --marker: #ffe37a;
+    --marker-ink: #3a2c00;
+    --built: #83dcae;
+    --focus: #9cc8ff;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.55 var(--sans);
+  font-feature-settings: "kern", "liga";
+}
+
+a { color: inherit; text-decoration-color: var(--rule-strong); text-underline-offset: .18em; }
+a:hover { text-decoration-color: currentColor; }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+
+button { font: inherit; color: inherit; }
+
+code, .mono { font-family: var(--mono); font-size: .92em; }
+
+.skip { position: absolute; left: -999px; top: 0; background: var(--sheet); padding: .5rem 1rem; z-index: 10; }
+.skip:focus { left: 0; }
+
+/* The strip along the top: where you are, and which layers of the drawing are on. */
+
+.top {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 1.5rem;
+  padding: 0 1.25rem;
+  min-height: 3.25rem;
+  background: var(--sheet);
+  border-bottom: 1px solid var(--rule);
+}
+.top .project { font-weight: 650; font-size: 1.06rem; letter-spacing: .01em; text-decoration: none; white-space: nowrap; }
+.top nav { display: flex; gap: .25rem; overflow-x: auto; scrollbar-width: none; }
+.top nav a {
+  padding: .95rem .6rem .8rem; text-decoration: none; color: var(--graphite); white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.top nav a:hover { color: var(--ink); }
+.top nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.top nav .count { margin-left: .35em; font-size: .8em; color: var(--redline); font-weight: 650; }
+.top .right { margin-left: auto; display: flex; align-items: center; gap: .9rem; }
+.problems { background: var(--marker); color: var(--marker-ink); padding: .12rem .55rem; border-radius: 2px; text-decoration: none; font-weight: 600; font-size: .86rem; white-space: nowrap; }
+.theme { background: none; border: 1px solid var(--rule-strong); border-radius: 3px; padding: .2rem .55rem; cursor: pointer; font-size: .86rem; color: var(--graphite); }
+.theme:hover { color: var(--ink); border-color: var(--ink); }
+
+/* Pages of text. */
+
+.page { max-width: 1120px; margin: 0 auto; padding: 2.25rem 1.5rem 5rem; }
+.page.narrow { max-width: 880px; }
+
+h1 { font-size: 2.1rem; line-height: 1.15; letter-spacing: -.012em; font-weight: 650; margin: 0 0 .6rem; text-wrap: balance; }
+h2 { font-size: 1.28rem; line-height: 1.3; font-weight: 650; margin: 2.6rem 0 .8rem; }
+h3 { font-size: 1.02rem; font-weight: 650; margin: 1.6rem 0 .4rem; }
+p { margin: 0 0 .9rem; }
+.lede { font-size: 1.12rem; color: var(--graphite); max-width: var(--measure); }
+.muted { color: var(--graphite); }
+.small { font-size: .86rem; }
+
+.prose { max-width: var(--measure); }
+.prose h2 { font-size: 1.22rem; margin-top: 2.2rem; }
+.prose h3 { margin-top: 1.5rem; }
+.prose ul, .prose ol { padding-left: 1.3rem; margin: 0 0 .9rem; }
+.prose li { margin: .25rem 0; }
+.prose blockquote { margin: 1rem 0; padding: .1rem 0 .1rem 1rem; border-left: 3px solid var(--rule-strong); color: var(--graphite); }
+.prose pre { background: var(--sheet); border: 1px solid var(--rule); padding: .8rem 1rem; overflow-x: auto; border-radius: 3px; font-size: .86rem; }
+.prose table { border-collapse: collapse; margin: 1rem 0 1.4rem; width: 100%; }
+.prose th, .prose td { text-align: left; padding: .45rem .9rem .45rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.prose th { font-weight: 600; border-bottom-color: var(--rule-strong); }
+.prose img { max-width: 100%; }
+.prose hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
+
+/* A reference to a part of the system reads as a link with the look of a label on a drawing. */
+a.ref {
+  font-family: var(--mono); font-size: .86em; text-decoration: none;
+  border-bottom: 1px dotted var(--rule-strong); white-space: nowrap;
+}
+a.ref:hover { border-bottom-style: solid; border-bottom-color: currentColor; }
+.prose a.ref[data-label] { font-family: inherit; font-size: inherit; white-space: normal; }
+
+/* Phases. The same three treatments everywhere: in drawings, lists and tags. */
+.tag { display: inline-block; font-size: .78rem; font-weight: 600; padding: .06rem .45rem; border-radius: 2px; white-space: nowrap; vertical-align: .08em; }
+.tag.drafted { color: var(--redline); background: var(--redline-wash); }
+.tag.planned { color: var(--blueprint); background: var(--blueprint-wash); }
+.tag.built { color: var(--built); border: 1px solid currentColor; padding: 0 .4rem; }
+.tag.look { color: var(--marker-ink); background: var(--marker); }
+.tag.quiet { color: var(--graphite); border: 1px solid var(--rule-strong); padding: 0 .4rem; }
+
+.banner { background: var(--marker); color: var(--marker-ink); padding: .7rem 1rem; border-radius: 2px; margin: 1.2rem 0; max-width: var(--measure); }
+.banner p { margin: 0; }
+.banner p + p { margin-top: .3rem; }
+.banner.preview { background: var(--redline-wash); color: var(--ink); border-left: 3px solid var(--redline); display: flex; gap: 1rem; align-items: baseline; max-width: none; margin: 0; border-radius: 0; padding: .5rem 1.25rem; }
+.banner.preview button { margin-left: auto; }
+
+.btn { background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: 3px; padding: .32rem .8rem; cursor: pointer; text-decoration: none; display: inline-block; font-size: .92rem; }
+.btn:hover { border-color: var(--ink); }
+.btn.primary { background: var(--ink); color: var(--sheet); border-color: var(--ink); font-weight: 600; }
+.btn.primary:hover { opacity: .9; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.linkish { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: .18em; }
+.linkish:hover { text-decoration-color: currentColor; }
+
+/* Overview. */
+
+.cover { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 3.5rem; align-items: start; }
+.cover > section > h2:first-child, .cover > aside > h2:first-child { margin-top: 1.4rem; }
+
+.waiting { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule-strong); }
+.waiting li { border-bottom: 1px solid var(--rule); padding: 1rem 0 1.05rem; display: grid; grid-template-columns: 3.4rem 1fr; column-gap: .5rem; }
+.waiting .no { font-family: var(--mono); font-size: .88rem; color: var(--redline); padding-top: .22rem; }
+.waiting a.title { font-size: 1.16rem; font-weight: 600; line-height: 1.3; text-decoration: none; }
+.waiting a.title:hover { text-decoration: underline; }
+.waiting .q { color: var(--graphite); margin: .2rem 0 .35rem; max-width: 60ch; }
+.waiting .who { font-size: .9rem; }
+.waiting .who b { font-weight: 600; }
+
+.progress { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: .5rem; }
+.progress i { width: 14px; height: 6px; background: var(--rule-strong); display: block; }
+.progress i.on { background: var(--blueprint); }
+
+.plain { list-style: none; margin: 0; padding: 0; }
+.plain li { padding: .5rem 0; border-bottom: 1px solid var(--rule); }
+.plain li:first-child { border-top: 1px solid var(--rule-strong); }
+.plain a { text-decoration: none; font-weight: 600; }
+.plain a:hover { text-decoration: underline; }
+.plain .sub { display: block; color: var(--graphite); font-size: .9rem; }
+
+/* The revision table: the decision log. */
+
+table.log { width: 100%; border-collapse: collapse; margin-top: .2rem; }
+table.log th { text-align: left; font-weight: 600; font-size: .86rem; color: var(--graphite); padding: .45rem .9rem .45rem 0; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+table.log td { padding: .7rem .9rem .7rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+table.log td.no { font-family: var(--mono); font-size: .88rem; white-space: nowrap; color: var(--graphite); }
+table.log td.what a { font-weight: 600; text-decoration: none; }
+table.log td.what a:hover { text-decoration: underline; }
+table.log td.what .sub { display: block; color: var(--graphite); font-size: .9rem; max-width: 58ch; }
+table.log td.when { white-space: nowrap; color: var(--graphite); font-size: .9rem; }
+table.log tr.superseded td.what a { text-decoration: line-through; text-decoration-color: var(--faint); }
+
+.filters { display: flex; gap: .4rem; margin: 0 0 1rem; }
+.filters button { background: none; border: 1px solid var(--rule-strong); border-radius: 999px; padding: .12rem .75rem; cursor: pointer; font-size: .88rem; color: var(--graphite); }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+
+/* One decision. */
+
+.crumb { font-size: .9rem; color: var(--graphite); text-decoration: none; }
+.crumb:hover { text-decoration: underline; }
+.dhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; margin: 1.1rem 0 .5rem; color: var(--graphite); font-size: .92rem; }
+.dhead .no { font-family: var(--mono); color: var(--ink); }
+.question { font-size: 1.22rem; line-height: 1.5; max-width: 62ch; }
+.question p:last-child { margin-bottom: 0; }
+
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0; border: 1px solid var(--rule-strong); background: var(--sheet); border-radius: 3px; margin-top: .4rem; }
+.option { padding: 1.1rem 1.25rem 1.2rem; border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-width: 0; }
+.option:last-child { border-right: 0; }
+.option h3 { margin: 0 0 .5rem; font-size: 1.05rem; line-height: 1.3; display: flex; gap: .55rem; }
+.option h3 .letter { font-family: var(--mono); font-weight: 400; color: var(--graphite); flex: none; }
+.option .marks { min-height: 1.5rem; margin-bottom: .35rem; display: flex; gap: .4rem; flex-wrap: wrap; }
+.option .body { color: var(--ink); }
+.option.chosen { box-shadow: inset 0 3px 0 var(--blueprint); }
+.option.recommended:not(.chosen) { box-shadow: inset 0 3px 0 var(--ink); }
+.option.dim { color: var(--graphite); }
+.option .changes { margin-top: auto; padding-top: .9rem; }
+.option .changes h4 { font-size: .86rem; font-weight: 600; color: var(--graphite); margin: 0 0 .3rem; }
+.option .act { margin-top: .9rem; display: flex; gap: .5rem; flex-wrap: wrap; }
+
+ul.changes-list { list-style: none; margin: 0; padding: 0; font-size: .92rem; }
+ul.changes-list li { padding: .3rem 0 .3rem 1.25rem; position: relative; border-top: 1px dotted var(--rule); }
+ul.changes-list li:first-child { border-top: 0; }
+ul.changes-list li::before { position: absolute; left: 0; top: .28rem; font-family: var(--mono); font-weight: 700; }
+ul.changes-list li.add::before { content: "+"; color: var(--built); }
+ul.changes-list li.remove::before { content: "−"; color: var(--redline); }
+ul.changes-list li.change::before { content: "~"; color: var(--graphite); }
+ul.changes-list .state { float: right; margin-left: .6rem; }
+ul.changes-list a { text-decoration: none; }
+ul.changes-list a:hover { text-decoration: underline; }
+
+.decide { border: 1px solid var(--ink); border-radius: 3px; background: var(--sheet); padding: 1.2rem 1.3rem 1.3rem; margin-top: 1.4rem; max-width: 720px; }
+.decide h2 { margin: 0 0 .4rem; font-size: 1.12rem; }
+.decide label { display: block; margin: .8rem 0 .25rem; font-weight: 600; font-size: .92rem; }
+.decide .choice { display: flex; gap: .6rem; align-items: baseline; font-weight: 400; margin: .3rem 0; }
+.decide textarea, .decide input[type="text"] { width: 100%; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: 3px; padding: .45rem .6rem; }
+.decide .row { display: flex; gap: .8rem; align-items: center; margin-top: 1rem; flex-wrap: wrap; }
+.decide .err { color: var(--redline); font-weight: 600; white-space: pre-wrap; }
+.howto pre { background: var(--paper); border: 1px solid var(--rule); padding: .6rem .8rem; border-radius: 3px; overflow-x: auto; margin: .5rem 0; }
+
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.2rem; margin: .6rem 0 0; }
+dl.facts dt { color: var(--graphite); }
+dl.facts dd { margin: 0; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
+
+/* The drawing board: data model and processes. */
+
+.board { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: calc(100vh - 3.25rem); height: calc(100dvh - 3.25rem); }
+.board.with-bar { grid-template-rows: auto minmax(0, 1fr); }
+.board.with-bar > .banner { grid-column: 1 / -1; }
+.canvas-wrap { position: relative; min-width: 0; min-height: 0; overflow: hidden;
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+svg.canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+svg.canvas.panning { cursor: grabbing; }
+
+.board-head { position: absolute; left: 1.25rem; top: 1rem; right: 1.25rem; display: flex; align-items: flex-start; gap: 1rem; pointer-events: none; }
+.board-head > * { pointer-events: auto; }
+.board-title { background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: .5rem .85rem; }
+.board-title h1 { font-size: 1.12rem; margin: 0; letter-spacing: 0; }
+.board-title p { margin: 0; color: var(--graphite); font-size: .86rem; }
+.tabs { display: flex; gap: .25rem; margin-top: .35rem; flex-wrap: wrap; }
+.tabs a { text-decoration: none; font-size: .9rem; padding: .1rem .6rem; border: 1px solid var(--rule-strong); border-radius: 999px; color: var(--graphite); }
+.tabs a[aria-current="page"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+
+/* The legend is also the switch for the layers. */
+.legend { margin-left: auto; background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: .45rem .8rem; display: flex; gap: 1.1rem; align-items: center; font-size: .9rem; }
+.legend label { display: flex; align-items: center; gap: .45rem; cursor: pointer; white-space: nowrap; }
+.legend input { accent-color: var(--ink); margin: 0; }
+.legend .swatch { width: 26px; height: 0; border-top: 2px solid var(--ink); display: inline-block; }
+.legend .swatch.planned { border-top-color: var(--blueprint); }
+.legend .swatch.drafted { border-top: 2px dashed var(--redline); }
+
+.zoom { position: absolute; left: 1.25rem; bottom: 1.1rem; display: flex; background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; }
+.zoom button { background: none; border: 0; border-right: 1px solid var(--rule); padding: .3rem .7rem; cursor: pointer; font-size: .95rem; min-width: 2.2rem; }
+.zoom button:last-child { border-right: 0; }
+.zoom button:hover { background: var(--paper); }
+.hint { position: absolute; right: 1.25rem; bottom: 1.1rem; font-size: .8rem; color: var(--faint); pointer-events: none; }
+
+/* What is drawn. */
+svg.canvas text { font-family: var(--sans); fill: var(--ink); }
+svg.canvas .entity .box, svg.canvas .state .box { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.25; }
+svg.canvas .entity .head { fill: none; stroke: var(--ink); stroke-width: 1.25; }
+svg.canvas .entity .schema { font-size: 11.5px; fill: var(--graphite); }
+svg.canvas .entity .table { font-size: 15px; font-weight: 650; }
+svg.canvas .entity .kind { font-size: 11px; fill: var(--graphite); font-style: italic; }
+svg.canvas .row .fname { font-size: 13px; }
+svg.canvas .row .fname.key { text-decoration: underline; }
+svg.canvas .row .ftype { font-size: 12px; font-family: var(--mono); fill: var(--graphite); }
+svg.canvas .row .hit { fill: transparent; }
+svg.canvas .row:hover .hit, svg.canvas .row.selected .hit { fill: var(--grid); }
+svg.canvas .row.selected .hit { stroke: var(--ink); stroke-width: 1; }
+svg.canvas [data-ref] { cursor: pointer; }
+svg.canvas .entity.selected > .box, svg.canvas .state.selected > .box { stroke-width: 2.5; }
+
+svg.canvas .rel { fill: none; stroke: var(--graphite); stroke-width: 1.25; }
+svg.canvas .rel.reads { stroke-dasharray: 2 4; }
+svg.canvas .dot { fill: var(--graphite); }
+
+svg.canvas .state .box { rx: 10px; }
+svg.canvas .state text { font-size: 14px; font-weight: 550; }
+svg.canvas .state .inner { fill: none; stroke: var(--ink); stroke-width: 1; }
+svg.canvas .state.compound > .box { fill: none; stroke: var(--rule-strong); stroke-dasharray: none; }
+svg.canvas .state.compound > text { font-size: 12.5px; fill: var(--graphite); }
+svg.canvas .start { fill: var(--ink); }
+svg.canvas .edge { fill: none; stroke: var(--ink); stroke-width: 1.25; }
+svg.canvas .transition .hit { fill: none; stroke: transparent; stroke-width: 14; }
+svg.canvas .tlabel rect { fill: var(--paper); }
+svg.canvas .tlabel text { font-size: 12.5px; fill: var(--graphite); }
+svg.canvas .transition:hover .tlabel text, svg.canvas .transition.selected .tlabel text { fill: var(--ink); font-weight: 600; }
+svg.canvas .transition.selected .edge { stroke-width: 2.5; }
+svg.canvas marker path { fill: var(--ink); }
+svg.canvas marker.m-planned path { fill: var(--blueprint); }
+svg.canvas marker.m-drafted path { fill: var(--redline); }
+svg.canvas marker.m-rel path { fill: var(--graphite); }
+
+/* Planned: blueprint blue, solid. */
+svg.canvas .is-planned > .box, svg.canvas .is-planned > .head, svg.canvas .is-planned .inner { stroke: var(--blueprint); }
+svg.canvas .is-planned.op-add > .box { fill: var(--blueprint-wash); }
+svg.canvas .row.is-planned .hit { fill: var(--blueprint-wash); }
+svg.canvas .is-planned text, svg.canvas .row.is-planned .ftype { fill: var(--blueprint); }
+svg.canvas .transition.is-planned .edge, svg.canvas .rel.is-planned { stroke: var(--blueprint); }
+svg.canvas .transition.is-planned .tlabel text { fill: var(--blueprint); }
+/* Drafted: a redline, dashed. */
+svg.canvas .is-drafted > .box, svg.canvas .is-drafted > .head, svg.canvas .is-drafted .inner { stroke: var(--redline); stroke-dasharray: 5 4; }
+svg.canvas .is-drafted.op-add > .box { fill: var(--redline-wash); }
+svg.canvas .row.is-drafted .hit { fill: var(--redline-wash); }
+svg.canvas .is-drafted text, svg.canvas .row.is-drafted .ftype { fill: var(--redline); }
+svg.canvas .transition.is-drafted .edge, svg.canvas .rel.is-drafted { stroke: var(--redline); stroke-dasharray: 5 4; }
+svg.canvas .transition.is-drafted .tlabel text { fill: var(--redline); }
+/* A change to something that exists keeps its ink: only the revision mark is coloured. */
+svg.canvas .entity.op-change > .box, svg.canvas .state.op-change > .box, svg.canvas .entity.op-change > .head { stroke: var(--ink); stroke-dasharray: none; }
+svg.canvas .entity.op-change > text, svg.canvas .state.op-change > text { fill: var(--ink); }
+svg.canvas .row.op-change .hit { fill: transparent; }
+svg.canvas .row.op-change text { fill: var(--ink); }
+svg.canvas .row.op-change .ftype { fill: var(--graphite); }
+svg.canvas .transition.op-change .edge { stroke: var(--ink); stroke-dasharray: none; }
+/* Something on its way out is struck through. */
+svg.canvas .op-remove text { text-decoration: line-through; }
+
+/* The revision mark: a triangle and the number of the decision. */
+svg.canvas .rev { cursor: pointer; }
+svg.canvas .rev path { fill: var(--sheet); stroke-width: 1.25; }
+svg.canvas .rev text { font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
+svg.canvas .rev.planned path { stroke: var(--blueprint); }
+svg.canvas .rev.planned text { fill: var(--blueprint); }
+svg.canvas .rev.drafted path { stroke: var(--redline); }
+svg.canvas .rev.drafted text { fill: var(--redline); }
+svg.canvas .rev:hover path { stroke-width: 2; }
+svg.canvas .flag circle { fill: var(--marker); stroke: var(--marker-ink); stroke-width: 1; }
+svg.canvas .flag text { font-size: 11px; font-weight: 700; fill: var(--marker-ink); }
+
+/* The title block: everything about the thing that is selected. */
+.inspector { width: 380px; max-width: 100vw; background: var(--sheet); border-left: 1px solid var(--rule-strong); overflow-y: auto; padding: 1.1rem 1.25rem 2rem; }
+.inspector .close { float: right; background: none; border: 0; cursor: pointer; color: var(--graphite); font-size: 1.3rem; line-height: 1; padding: .1rem .3rem; }
+.inspector .close:hover { color: var(--ink); }
+.inspector .kind { color: var(--graphite); font-size: .86rem; margin: 0; }
+.inspector h2 { margin: .1rem 0 .4rem; font-size: 1.3rem; line-height: 1.25; overflow-wrap: anywhere; }
+.inspector h3 { font-size: .86rem; font-weight: 600; color: var(--graphite); margin: 1.4rem 0 .35rem; padding-bottom: .25rem; border-bottom: 1px solid var(--rule-strong); }
+.inspector .desc { margin: 0 0 .6rem; }
+.inspector dl.facts { font-size: .92rem; gap: .25rem 1rem; }
+.inspector dl.facts dd { overflow-wrap: anywhere; }
+.inspector .refline { font-family: var(--mono); font-size: .78rem; color: var(--faint); overflow-wrap: anywhere; margin: .2rem 0 0; }
+.inspector ul { list-style: none; margin: 0; padding: 0; }
+.inspector li { padding: .4rem 0; border-bottom: 1px dotted var(--rule); font-size: .92rem; }
+.inspector li:last-child { border-bottom: 0; }
+.inspector li a { text-decoration: none; font-weight: 600; }
+.inspector li a:hover { text-decoration: underline; }
+.inspector li .sub { display: block; color: var(--graphite); font-size: .88rem; }
+.inspector .rows li { display: flex; gap: .6rem; align-items: baseline; }
+.inspector .rows .mono { margin-left: auto; color: var(--graphite); font-size: .8rem; text-align: right; }
+.inspector .rows button { text-align: left; }
+.inspector .note { background: var(--marker); color: var(--marker-ink); padding: .5rem .7rem; border-radius: 2px; font-size: .9rem; margin: .8rem 0 0; }
+
+/* The API. */
+.api { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: calc(100vh - 3.25rem); height: calc(100dvh - 3.25rem); }
+.api.with-bar { grid-template-rows: auto minmax(0, 1fr); }
+.api.with-bar > .banner { grid-column: 1 / -1; }
+.api > .scroll { overflow-y: auto; min-width: 0; }
+.api .page { margin: 0 auto; }
+.group h2 { margin-top: 2rem; text-transform: capitalize; }
+.endpoints { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule-strong); }
+.endpoints li { border-bottom: 1px solid var(--rule); }
+.endpoints button { display: grid; grid-template-columns: 4.6rem minmax(0, 1.1fr) minmax(0, 1.4fr) auto; gap: .9rem; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; padding: .62rem .5rem; cursor: pointer; }
+.endpoints button:hover, .endpoints li.selected button { background: var(--sheet); }
+.endpoints li.selected button { box-shadow: inset 3px 0 0 var(--ink); }
+.method { font-family: var(--mono); font-size: .8rem; font-weight: 700; letter-spacing: .02em; }
+.path { font-family: var(--mono); font-size: .9rem; overflow-wrap: anywhere; }
+.endpoints .sum { color: var(--graphite); }
+.endpoints li.is-planned .path, .endpoints li.is-planned .method { color: var(--blueprint); }
+.endpoints li.is-drafted .path, .endpoints li.is-drafted .method { color: var(--redline); }
+.endpoints li.is-drafted.ghost button { border-left: 2px dashed var(--redline); }
+.endpoints li.is-planned.ghost button { border-left: 2px solid var(--blueprint); }
+.endpoints li.op-remove .path { text-decoration: line-through; }
+.schemas { columns: 2 320px; column-gap: 2.5rem; margin-top: .5rem; }
+.schema { break-inside: avoid; margin: 0 0 1.4rem; }
+.schema h3 { margin: 0 0 .2rem; font-family: var(--mono); font-size: .95rem; }
+.schema table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.schema td { padding: .22rem .8rem .22rem 0; border-top: 1px dotted var(--rule); vertical-align: top; }
+.schema td:first-child { font-family: var(--mono); font-size: .86rem; white-space: nowrap; }
+.schema td:nth-child(2) { font-family: var(--mono); font-size: .8rem; color: var(--graphite); white-space: nowrap; }
+
+/* The guide. */
+.guide { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 3rem; max-width: 1120px; margin: 0 auto; padding: 2.25rem 1.5rem 5rem; }
+.guide nav { position: sticky; top: 5rem; align-self: start; }
+.guide nav ol { list-style: none; margin: 0; padding: 0; }
+.guide nav a { display: block; padding: .32rem .7rem; text-decoration: none; color: var(--graphite); border-left: 2px solid var(--rule); }
+.guide nav a:hover { color: var(--ink); }
+.guide nav a[aria-current="page"] { color: var(--ink); border-left-color: var(--ink); font-weight: 600; }
+.guide .about { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule-strong); }
+
+/* Problems, for the people who maintain the repository. */
+.findings { list-style: none; margin: 0; padding: 0; }
+.findings li { padding: .9rem 0; border-bottom: 1px solid var(--rule); }
+.findings .where { font-family: var(--mono); font-size: .82rem; color: var(--graphite); overflow-wrap: anywhere; }
+.findings .msg { margin: .15rem 0; font-weight: 600; }
+.findings .fix { color: var(--graphite); margin: 0; max-width: 80ch; }
+
+.empty { color: var(--graphite); padding: 1rem 0; max-width: var(--measure); }
+
+@media (max-width: 900px) {
+  .top { gap: .75rem; padding: 0 .9rem; }
+  .cover { grid-template-columns: 1fr; gap: 1rem; }
+  .board, .api { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .board.with-bar, .api.with-bar { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .inspector { width: 100%; max-height: 46vh; border-left: 0; border-top: 1px solid var(--rule-strong); }
+  .legend { gap: .7rem; padding: .4rem .6rem; }
+  .board-head { flex-direction: column; }
+  .legend { margin-left: 0; }
+  .guide { grid-template-columns: 1fr; gap: 1.5rem; }
+  .guide nav { position: static; }
+  .option { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .endpoints button { grid-template-columns: 4rem minmax(0, 1fr) auto; }
+  .endpoints .sum { display: none; }
+  h1 { font-size: 1.7rem; }
+  .hint { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inspector { animation: slide .16s ease-out; }
+  @keyframes slide { from { transform: translateX(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+}
+
+@media print {
+  .top, .zoom, .hint, .legend input, .theme { display: none; }
+  .board { height: auto; }
+}
