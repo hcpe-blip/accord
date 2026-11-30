@@ -116,8 +116,9 @@
       ['api', '/api', 'API'],
       ['decisions', '/decisions', 'Decisions' + (open ? `<span class="count" title="${open} waiting for a decision">${open}</span>` : '')],
       ['adrs', '/adrs', 'Technical' + (proposed ? `<span class="count" title="${proposed} waiting for a decision">${proposed}</span>` : '')],
+      ['work', '/work', 'Work'],
       ['guide', '/guide', 'Guide'],
-    ].filter(([name]) => (name !== 'model' || D.model.entities.length) && (name !== 'processes' || D.charts.length) && (name !== 'api' || D.api.endpoints.length) && (name !== 'adrs' || (D.adrs || []).length) && (name !== 'guide' || D.docs.length));
+    ].filter(([name]) => (name !== 'model' || D.model.entities.length) && (name !== 'processes' || D.charts.length) && (name !== 'api' || D.api.endpoints.length) && (name !== 'adrs' || (D.adrs || []).length) && (name !== 'guide' || D.docs.length) && (name !== 'work' || (D.work || []).length));
     const themeNow = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     return `
       <header class="top">
@@ -308,6 +309,7 @@
     if (d.supersededBy) related.push(['Replaced by', decisionLink(d.supersededBy)]);
     const laterOnes = D.decisions.filter((x) => (x.buildsOn || []).includes(d.id));
     if (laterOnes.length) related.push(['Built on by', laterOnes.map((x) => decisionLink(x.id)).join('<br>')]);
+    if ((d.work || []).length) related.push(['Work that needs it', d.work.map((x) => workLink(x)).join('<br>')]);
     if ((d.impact || []).length) related.push(['Touches', `<span class="chips">${d.impact.map((r) => refLink(r, elementLabel(r))).join('')}</span>`]);
     related.push(['Raised', `${fmtDate(d.raised)} by ${esc(d.raisedBy)}`]);
     related.push(['File', fileLink(d.file)]);
@@ -803,6 +805,66 @@ accord decide ${esc(d.id)} ${esc(d.recommended)}          # or straight from the
     </div>`;
   }
 
+  // ---------- work ----------
+
+  // Work items: what is being built, and in what order. The number is the
+  // order. Only a person makes an item ready, and says when it is done.
+  const workItem = (id) => (D.work || []).find((w) => w.id === id);
+  const workLink = (id) => { const w = workItem(id); return `<a href="#/work/${esc(id)}">${esc(id)} ${esc(w ? w.title : '')}</a>`; };
+  const workHeads = { doing: 'Being built', review: 'Built, waiting for review', ready: 'Ready to build', draft: 'Drafts, waiting to be made ready', done: 'Done', dropped: 'Dropped' };
+  const workWord = { draft: 'Draft', ready: 'Ready to build', doing: 'Being built', review: 'Waiting for review', done: 'Done', dropped: 'Dropped' };
+
+  function workTags(w) {
+    return (w.blocked ? '<span class="tag look">Blocked</span> ' : '') + (w.problem ? '<span class="tag quiet">To put right</span>' : '');
+  }
+
+  function needsLine(w) {
+    return (w.needs || []).map((n) => `${decisionLink(n.id)}${n.waiting ? ` <span class="muted">(${esc(n.effective)})</span>` : ''}`).join('<br>');
+  }
+
+  function viewWork() {
+    const sections = ['doing', 'review', 'ready', 'draft', 'done', 'dropped'].map((status) => {
+      const list = D.work.filter((w) => w.status === status);
+      if (!list.length) return '';
+      return `<h2>${workHeads[status]}</h2>
+        <table class="log"><thead><tr><th>No.</th><th>What</th><th>Needs</th><th></th></tr></thead><tbody>
+        ${list.map((w) => `<tr><td class="no">${w.id}</td>
+          <td class="what"><a href="#/work/${w.id}">${esc(w.title)}</a><span class="sub">${esc(w.summary || '')}</span></td>
+          <td class="when">${needsLine(w)}</td><td>${workTags(w)}</td></tr>`).join('')}
+        </tbody></table>`;
+    }).join('');
+    return `<div class="page">
+      <h1>Work</h1>
+      <p class="lede">What is being built, in order: the lowest number goes first. A person makes an item ready and says when it is done. An item is blocked while a decision it needs is still open.</p>
+      ${sections || '<p class="empty">There is no work yet.</p>'}
+    </div>`;
+  }
+
+  function viewWorkItem(id) {
+    const w = workItem(id);
+    if (!w) return `<div class="page"><p class="empty">There is no work item ${esc(id)}. <a href="#/work">All work</a></p></div>`;
+    const waiting = (w.needs || []).filter((n) => n.waiting);
+    const blocked = w.blocked ? `<div class="banner"><p><b>Blocked.</b> It waits for ${waiting.map((n) => { const d = decision(n.id); return `${decisionLink(n.id)} (${esc(n.effective)}${d && d.status === 'open' ? `, for ${esc(d.decider)}` : ''})`; }).join(' and ')}.</p></div>` : '';
+    const facts = [];
+    if ((w.needs || []).length) facts.push(['Needs', needsLine(w)]);
+    if ((w.covers || []).length) facts.push(['Touches', `<span class="chips">${w.covers.map((r) => refLink(r, elementLabel(r))).join('')}</span>`]);
+    if ((w.context || []).length) facts.push(['Background', w.context.map((c) => fileLink(c.split('#')[0])).join('<br>')]);
+    if (w.readyBy) facts.push(['Made ready', `${fmtDate(w.readyOn)} by ${esc(w.readyBy)}`]);
+    facts.push(['File', fileLink(w.file)]);
+    return `<div class="page narrow">
+      <a class="crumb" href="#/work">All work</a>
+      <div class="dhead"><span class="no">${w.id}</span><span>${esc(workWord[w.status] || w.status)}</span>${workTags(w)}</div>
+      <h1>${esc(w.title)}</h1>
+      ${blocked}
+      <h2>Goal</h2><div class="prose">${w.goal}</div>
+      <h2>Done when</h2><div class="prose">${w.doneWhen}</div>
+      <h2>Out of scope</h2><div class="prose">${w.outOfScope}</div>
+      ${w.log ? `<h2>Log</h2><div class="prose">${w.log}</div>` : ''}
+      <h2>For the record</h2>
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    </div>`;
+  }
+
   // ---------- problems ----------
 
   function viewProblems() {
@@ -830,6 +892,7 @@ accord decide ${esc(d.id)} ${esc(d.recommended)}          # or straight from the
       case 'decisions': body = r.arg ? viewDecision(r.arg) : viewDecisions(); break;
       case 'adrs': body = r.arg ? viewADR(r.arg) : viewADRs(); break;
       case 'guide': body = viewGuide(r.arg); break;
+      case 'work': body = r.arg ? viewWorkItem(r.arg) : viewWork(); break;
       case 'problems': body = viewProblems(); break;
       default: body = viewOverview();
     }

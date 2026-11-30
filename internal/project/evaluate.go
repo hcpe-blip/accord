@@ -18,6 +18,7 @@ type Result struct {
 	Lock        *Lock                     // the lock as `accord sync` would write it
 	Decisions   map[string]*DecisionState // by decision number
 	ADRs        map[string]*ADRState      // by ADR number
+	Work        map[string]*WorkState     // by work item number
 	Deps        map[ref.Ref][]Dependency  // what each subject depends on
 	Stale       map[ref.Ref][]Dependency  // the subjects that must be looked at again, with what changed
 	Unaccounted map[ref.Ref][]string      // per element: the changes nothing explains, in words
@@ -80,6 +81,7 @@ func (p *Project) Evaluate() *Result {
 		res: &Result{
 			Decisions:   map[string]*DecisionState{},
 			ADRs:        map[string]*ADRState{},
+			Work:        map[string]*WorkState{},
 			Deps:        map[ref.Ref][]Dependency{},
 			Stale:       map[ref.Ref][]Dependency{},
 			Unaccounted: map[ref.Ref][]string{},
@@ -112,7 +114,9 @@ func (p *Project) Evaluate() *Result {
 	e.notices()
 	e.phases()
 	e.confirmations()
+	e.work()
 	e.lockState()
+	e.workOK()
 	sortFindings(e.res.Findings)
 	e.res.Lock = e.lock.normal()
 	return e.res

@@ -268,7 +268,7 @@ func TestGlob(t *testing.T) {
 		t.Errorf("plain: %v", got)
 	}
 	got, _ = glob("../../examples/toolshed", "accord/**/000?-*.md")
-	if len(got) != 6 {
+	if len(got) != 9 { // six decisions and three work items
 		t.Errorf("? and ** together: %v", got)
 	}
 }
@@ -302,5 +302,48 @@ func TestTheRulesAndThePageAgreeOnReferences(t *testing.T) {
 		if strings.Join(ours, "\n") != strings.Join(theirs, "\n") {
 			t.Errorf("for %.60q\n  the rules see  %q\n  the page shows %q", body, ours, theirs)
 		}
+	}
+}
+
+// What a person agrees to is the goal, the checklist and what is left out.
+// Progress on the checklist is not a change to it.
+func TestWorkHash(t *testing.T) {
+	item := func(done string) *WorkItem {
+		src := "---\ntitle: x\nstatus: draft\n---\n\n## Goal\n\nA goal.\n\n## Done when\n\n" + done + "\n\n## Out of scope\n\nNothing.\n\n## Log\n\n- 2026-11-30 a line\n"
+		w, fs := parseWork("accord/work/0001-x.md", []byte(src))
+		if w == nil || len(fs) != 0 {
+			t.Fatalf("parse: %v", fs)
+		}
+		return w
+	}
+	open, ticked, other := item("- [ ] one\n- [ ] two"), item("- [x] one\n- [X] two  "), item("- [ ] one\n- [ ] three")
+	if open.Hash != ticked.Hash {
+		t.Error("ticking a box changed the hash")
+	}
+	if open.Hash == other.Hash {
+		t.Error("changing the checklist did not change the hash")
+	}
+	if open.Checks != 2 || open.Log != "- 2026-11-30 a line" {
+		t.Errorf("checks %d, log %q", open.Checks, open.Log)
+	}
+}
+
+func TestAppendLogAndSetFields(t *testing.T) {
+	cases := []struct{ src, want string }{
+		{"## Goal\n\nx\n\n## Log\n", "## Goal\n\nx\n\n## Log\n\n- new\n"},
+		{"## Log\n\n- old\n\n## Notes\n\ny\n", "## Log\n\n- old\n- new\n\n## Notes\n\ny\n"},
+		{"## Goal\n\nx\n", "## Goal\n\nx\n\n## Log\n\n- new\n"},
+	}
+	for _, c := range cases {
+		if got := appendLog(c.src, "- new"); got != c.want {
+			t.Errorf("appendLog(%q) = %q, want %q", c.src, got, c.want)
+		}
+	}
+	got, err := setFields("---\ntitle: x\nstatus: draft\n---\n\n## Goal\n", map[string]string{"status": "ready", "ready_by": "Dana", "ready_on": "2026-11-30"})
+	if err != nil || got != "---\ntitle: x\nstatus: ready\nready_by: Dana\nready_on: 2026-11-30\n---\n\n## Goal\n" {
+		t.Errorf("setFields: %q %v", got, err)
+	}
+	if _, err := setFields("---\ntitle: x\n", map[string]string{"status": "ready"}); err == nil {
+		t.Error("setFields accepted front matter that is not closed")
 	}
 }

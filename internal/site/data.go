@@ -29,6 +29,7 @@ type Data struct {
 	Decisions []Decision          `json:"decisions"`
 	ADRs      []ADR               `json:"adrs"`
 	Docs      []Doc               `json:"docs"`
+	Work      []WorkItem          `json:"work"`
 	Elements  map[string]*Element `json:"elements"`
 	Findings  []project.Finding   `json:"findings"`
 	Problems  int                 `json:"problems"`
@@ -224,6 +225,34 @@ type Decision struct {
 	Affects        []string `json:"affects,omitempty"`
 	Impact         []string `json:"impact,omitempty"`
 	Ready          bool     `json:"ready,omitempty"` // open, and nothing stands in the way of deciding it
+	Work           []string `json:"work,omitempty"`  // the work items that need it
+}
+
+// WorkItem is one piece of work to build, with the decisions it needs.
+type WorkItem struct {
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	Status     string     `json:"status"`
+	File       string     `json:"file"`
+	Blocked    bool       `json:"blocked,omitempty"` // ready or doing, and waiting for a decision
+	Problem    bool       `json:"problem,omitempty"` // a rule objects to it
+	Needs      []WorkNeed `json:"needs,omitempty"`
+	Covers     []string   `json:"covers,omitempty"`
+	Context    []string   `json:"context,omitempty"`
+	ReadyBy    string     `json:"readyBy,omitempty"`
+	ReadyOn    string     `json:"readyOn,omitempty"`
+	Goal       string     `json:"goal"`
+	DoneWhen   string     `json:"doneWhen"`
+	OutOfScope string     `json:"outOfScope"`
+	Log        string     `json:"log,omitempty"`
+	Summary    string     `json:"summary,omitempty"` // the goal in plain text, for lists
+}
+
+// WorkNeed is a decision a work item needs, and whether it is settled.
+type WorkNeed struct {
+	ID        string `json:"id"`
+	Effective string `json:"effective"`
+	Waiting   bool   `json:"waiting,omitempty"` // not decided yet
 }
 
 // ADR is an architecture decision record: an engineering decision, shown for
@@ -343,6 +372,7 @@ func Build(p *project.Project, res *project.Result) (*Data, error) {
 	b.decisions()
 	b.adrs()
 	b.docs()
+	b.work()
 	b.connections()
 	return b.d, nil
 }
@@ -631,6 +661,34 @@ func splitSections(body string) (before string, out []section) {
 		}
 	}
 	return strings.Join(pre, "\n"), out
+}
+
+func (b *builder) work() {
+	b.d.Work = []WorkItem{}
+	for _, w := range b.p.Work {
+		st := b.res.Work[w.ID]
+		out := WorkItem{ID: w.ID, Title: w.Title, Status: w.Status, File: w.File, Blocked: st.Blocked, Problem: !st.OK,
+			Context: w.Context, ReadyBy: w.ReadyBy, ReadyOn: w.ReadyOn,
+			Goal: markdown.Render(w.Goal), DoneWhen: markdown.Render(w.DoneWhen), OutOfScope: markdown.Render(w.OutOfScope), Log: markdown.Render(w.Log),
+			Summary: firstSentence(markdown.PlainText(w.Goal))}
+		for _, id := range w.Needs {
+			need := WorkNeed{ID: id, Effective: "missing", Waiting: true}
+			if ds, ok := b.res.Decisions[id]; ok {
+				need.Effective = ds.Effective
+				need.Waiting = ds.Effective != project.StatusDecided && ds.Effective != project.StatusNoted
+			}
+			out.Needs = append(out.Needs, need)
+			for i := range b.d.Decisions {
+				if b.d.Decisions[i].ID == id {
+					b.d.Decisions[i].Work = append(b.d.Decisions[i].Work, w.ID)
+				}
+			}
+		}
+		for _, r := range w.Covers {
+			out.Covers = append(out.Covers, string(r))
+		}
+		b.d.Work = append(b.d.Work, out)
+	}
 }
 
 func (b *builder) docs() {

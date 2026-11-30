@@ -135,6 +135,8 @@ p { margin: 0 0 .9rem; }
 .prose h3 { margin-top: 1.5rem; }
 .prose ul, .prose ol { padding-left: 1.3rem; margin: 0 0 .9rem; }
 .prose li { margin: .25rem 0; }
+.prose li.task { list-style: none; margin-left: -1.3rem; }
+.prose li.task input { margin: 0 .5rem 0 0; vertical-align: -.1em; }
 .prose blockquote { margin: 1rem 0; padding: .1rem 0 .1rem 1rem; border-left: 3px solid var(--rule-strong); color: var(--graphite); }
 .prose pre { background: var(--sheet); border: 1px solid var(--rule); padding: .8rem 1rem; overflow-x: auto; border-radius: 3px; font-size: .86rem; }
 .prose table { border-collapse: collapse; margin: 1rem 0 1.4rem; width: 100%; }

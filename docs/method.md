@@ -19,18 +19,26 @@ accord gives everyone one picture and one record:
   decided drawn on top;
 - **what is waiting on whom**: the questions an agent has raised for a person;
 - **what was settled**: every decision, who made it, and what it changed;
-- **what it means for users**: the guide, kept in step with the system.
+- **what it means for users**: the guide, kept in step with the system;
+- **what to build next**: the work items, in order, each next to the decisions
+  it builds from.
 
-### Where it stops, and Jira starts
+### Work items, not a tracker
 
-accord tracks the truth of the system and the decisions that shape it. It does
-not track work. If something answers "who does what by when", it belongs in the
-project's tracker. If it answers "what is the system, what will it become, and
-what stops us knowing", it belongs here.
+accord tracks the truth of the system, the decisions that shape it, and the
+work items that build it. A work item answers "what is built next, what does
+done mean, and what does it wait for". It does not answer "who does it, how big
+is it, and by when": there are no assignees, priorities, estimates, due dates,
+sprints or comment threads. The number is the order. Planning and reporting stay
+in the project's tracker, which can link to a work item.
 
-That is why a decision here has no assignee, priority, due date or comment
-thread, and why there is no inbox. It has a question, options, one person who
-answers, and an outcome. The work that follows becomes tickets that link to it.
+The work items are here so that a coding agent reads what to build next from
+the repository, offline, and so that people see the work and the decisions it
+waits for in one place.
+
+A decision has no assignee, priority, due date or comment thread either, and
+there is no inbox. It has a question, options, one person who answers, and an
+outcome.
 
 ## The three layers
 
@@ -57,9 +65,10 @@ accord/
   current/model.json     today's data model                                  (accord snapshot)
   decisions/NNNN-*.md    one decision or notice per file                     (agents raise, people decide)
   docs/*.md              the guide for end users                             (agents and people)
-docs/adr/NNNN-*.md       the technical decisions, where the project keeps them (agents propose, people decide)
-  accord.lock            what has been accounted for                         (accord sync, decide, confirm)
+  work/NNNN-*.md         one work item per file, in the order to build them  (anyone drafts, people agree and close)
+  accord.lock            what has been accounted for                         (accord sync, decide, confirm, ready)
   AGENTS.md              the instructions for coding agents                  (accord init)
+docs/adr/NNNN-*.md       the technical decisions, where the project keeps them (agents propose, people decide)
 ```
 
 Statecharts and the API document stay where the project already keeps them:
@@ -227,9 +236,77 @@ The page shows ADRs under **Technical**, apart from the decision log: the
 stakeholders can see why the system is built the way it is without being asked
 about it.
 
+## Work items
+
+A work item is a file. It says what to build, what done means, and what is left
+out, and names the decisions it needs.
+
+````markdown
+---
+title: Members extend a loan from the app
+status: ready
+needs: [decision:0004]
+covers:
+  - chart:loan
+  - field:lending.loan.extended_until
+context: [accord/docs/late-returns.md]
+ready_by: Dana Whitfield
+ready_on: 2026-11-26
+---
+
+## Goal
+A member who needs a tool a little longer can extend the loan from the app.
+
+## Done when
+- [ ] A member can extend a loan in the way decision 0004 decides.
+- [ ] The guide page "Late returns" says how.
+
+## Out of scope
+Extending on someone else's behalf at the desk.
+
+## Log
+- 2026-11-26 Ready, by Dana Whitfield.
+````
+
+`needs` names decisions that must be decided before the item can be built.
+`covers` names what it touches, with the same references as everywhere else.
+Something that does not exist yet may be named when a decision plans or drafts
+it; otherwise it is described in words. `context` points at files in the
+repository that explain the purpose, such as a product brief. `ready_by` and
+`ready_on` are written by `accord ready` and nothing else.
+
+### The life of a work item
+
+| From | To | Who | How |
+| --- | --- | --- | --- |
+| nothing | draft | An agent or a person | `accord work new "title"` |
+| draft | ready | A person, one of the deciders | `accord ready NNNN` |
+| ready, review | doing | Whoever builds it, agents included | `accord work start NNNN` |
+| doing | review | Whoever builds it | `accord work review NNNN` |
+| ready, doing, review | done | A person | `accord work done NNNN` |
+| anything open | dropped | A person | `accord work drop NNNN --reason "..."` |
+| done, dropped | ready | A person | `accord ready NNNN` opens it again |
+
+**Blocked** is never written down. An item that is ready or being built is
+blocked while a decision under `needs` is not decided. An agent that finds a
+question only a person can answer raises a decision and adds it to `needs`:
+that blocks the item, and the agent moves on.
+
+`accord work next` is what an agent loop calls: the item already being built,
+else the lowest-numbered ready item that is not blocked. When none is, it says
+so and exits 0.
+
+When a person makes an item ready, the lock records a fingerprint of its goal,
+done when and out of scope, and the decisions it needed. From then on those stay
+as agreed. Ticking a box, adding to the log and adding a decision to `needs` are
+not changes. Anything else is, until the person runs `accord ready` again.
+
+An open item never fails the check for being open. A done item is history: what
+it touched may change or go away later, and that is not an error.
+
 ## The rules
 
-`accord check` applies them. `accord rules` prints them. They come in four groups.
+`accord check` applies them. `accord rules` prints them. They come in five groups.
 
 ### 1. What may change, and when
 
@@ -243,7 +320,8 @@ about it.
 | The outcome of an ADR | One of its deciders records it, once |
 | An accepted or rejected ADR | Never |
 | `accord.json` | A person changes it |
-| `accord.lock` | `accord sync`, `decide` or `confirm` writes it |
+| `accord.lock` | `accord sync`, `decide` or `confirm` writes it, and `ready`, `work done` and `work drop` for work items |
+| A work item's status of ready, done or dropped | A person, with `accord ready`, `accord work done` or `accord work drop` |
 
 A change to the system that nothing accounts for fails with
 `unaccounted-change`. What is built but is not what was decided fails with
@@ -288,6 +366,18 @@ that exist, proposed changes fit the system, every decision for a person has a
 question, at least two options, a recommendation and a decider, and every
 proposed ADR names a decider from `accord.json`.
 
+### 5. Only a person agrees to work, and closes it
+
+| Finding | Means |
+| --- | --- |
+| `work-format` | A work item is not in the fixed format: front matter, a known status, `## Goal`, `## Done when` and `## Out of scope`. One that is ready or later has a goal, at least one `- [ ]` under Done when, and no template text left |
+| `ready-without-decider` | An item says ready, doing, review or done, and does not name a decider and a day, or the lock has no record that a person made it ready. Or it says done or dropped, and the lock has no record that a person closed it. Someone wrote the status by hand |
+| `ready-changed` | The goal, done when or out of scope of an agreed item differ from what the lock recorded, a decision was taken out of `needs`, or a closed item was opened by hand |
+
+`unknown-reference` and `duplicate-id` cover work items too: `needs` names
+decisions that exist, `context` names files that exist, and every item has its
+own number.
+
 ## The lock
 
 `accord.lock` is to these rules what a lock file is to a package manager. It
@@ -308,9 +398,9 @@ could let through.
 | Layer | Where | What it does |
 | --- | --- | --- |
 | Instructions | `accord/AGENTS.md` | Teaches the agent the method: classify first, raise instead of building, never decide |
-| Hooks | The agent's harness runs `accord hook` | Stops an edit to the lock, the snapshot, the config, a decided decision or a settled ADR, an edit that writes an outcome into a decision or an ADR, and `accord decide`, at the moment the agent tries. Sends the agent back once if it finishes with the check failing |
+| Hooks | The agent's harness runs `accord hook` | Stops an edit to the lock, the snapshot, the config, a decided decision or a settled ADR, an edit that writes an outcome into a decision or an ADR or makes a work item ready, done or dropped, and `accord decide`, `accord ready`, `accord work done` and `accord work drop`, at the moment the agent tries. Sends the agent back once if it finishes with the check failing |
 | The check | `accord check`, locally and in the project's own checks | Every rule above, from the files as they are |
-| The base check | `accord check --base origin/main` in CI | What only history shows: a settled decision or ADR that was rewritten, a decision or ADR settled in a commit that is not its decider's, a change the main branch's lock does not account for |
+| The base check | `accord check --base origin/main` in CI | What only history shows: a settled decision or ADR that was rewritten, a decision or ADR settled in a commit that is not its decider's, a work item made ready in a commit that is not its `ready_by`'s, or done or dropped in a commit that is not a decider's, a change the main branch's lock does not account for, and an agreed work item that differs from what the main branch's lock agreed to |
 
 The first two make the right thing the easy thing. The last two are the gate.
 The base check is the one that cannot be talked around, because the base commit
@@ -378,6 +468,13 @@ page, confirms both, and the check passes.
 **A reviewer** sees one merge request: the migration, the decision that allowed
 it, the page that explains it, and a lock diff that says what was accounted for.
 
+**With work items, the same day starts from the queue.** Dana made item 0002,
+"Members extend a loan from the app", ready last week, and it waited for 0004.
+Once 0004 is decided, a routine starts an agent that runs `accord work next` and
+gets 0002. It runs `accord work start 0002`, builds what the item and option b
+say, ticks the boxes, adds a line to the log, and runs `accord work review 0002`.
+Dana reads the merge request and runs `accord work done 0002`.
+
 ## Reading it
 
 `accord serve` opens the interface for the repository you are in and reloads
@@ -391,7 +488,9 @@ The overview answers "what is waiting, and for whom". The data model and the
 processes are drawings: ink for today, blue for planned, red and dashed for
 drafted, each change marked with the number of its decision. The legend switches
 the layers. Clicking anything shows what it is, what is on its way, the
-decisions about it, the pages that explain it and what depends on it.
+decisions about it, the pages that explain it and what depends on it. The work
+page lists the work items by state, marks the blocked ones, and links each to
+the decisions it needs and what it touches.
 
 ## Limits
 

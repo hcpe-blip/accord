@@ -13,6 +13,7 @@ or open the hosted copy if the project publishes one.
 | `current/` | Today's data model, written by `accord snapshot` from the database |
 | `decisions/` | One file per decision or notice. A decided decision is never edited: a later one supersedes it |
 | `docs/` | The guide for end users |
+| `work/` | One file per work item, in the order to build them. A person makes one ready, and says when it is done |
 | `accord.lock` | What has been accounted for. Written by accord, like a package manager's lock file |
 
 `accord check` applies the rules and is part of this project's checks.

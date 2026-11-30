@@ -35,7 +35,7 @@ func TestEveryRuleIsExplained(t *testing.T) {
 		}
 	}
 	// The instructions name the commands as they are.
-	for _, cmd := range []string{"accord status", "accord show", "accord class", "accord raise", "accord confirm", "accord snapshot", "accord sync", "accord check"} {
+	for _, cmd := range []string{"accord status", "accord show", "accord class", "accord raise", "accord confirm", "accord snapshot", "accord sync", "accord check", "accord work next", "accord work start", "accord work review"} {
 		if !strings.Contains(agents, cmd) {
 			t.Errorf("the agent instructions do not mention `%s`", cmd)
 		}

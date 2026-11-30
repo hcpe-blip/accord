@@ -47,6 +47,9 @@ const (
 	RuleNotMade       = "notice-not-made"       // a notice describes a change that is not there
 	RuleStale         = "stale"                 // something this depends on changed since it was confirmed
 	RuleLock          = "lock-outdated"         // accord.lock is behind: run accord sync
+	RuleWorkFormat    = "work-format"           // a work item is not in the fixed format
+	RuleReadyWithout  = "ready-without-decider" // a work item is ready, done or dropped, and no person made it so
+	RuleReadyChanged  = "ready-changed"         // what a person agreed to in a work item changed
 )
 
 // RuleInfo documents a rule for `accord rules` and the method guide.
@@ -61,8 +64,8 @@ var Rules = []RuleInfo{
 	{RuleSource, "Every source of the current model must be readable: the data model snapshot, the statecharts, the API document."},
 	{RuleHandEdited, "accord/current/ is written by `accord snapshot` from the code. It is never edited by hand."},
 	{RuleFormat, "Decisions, ADRs and pages follow the fixed format: strict front matter, the named sections, changes in accord blocks; an ADR's field list under its title."},
-	{RuleDuplicateID, "Every decision has its own four-digit number."},
-	{RuleUnknownRef, "A reference must point at something that exists, or at something the same decision adds."},
+	{RuleDuplicateID, "Every decision has its own four-digit number, and so has every work item."},
+	{RuleUnknownRef, "A reference must point at something that exists, or at something the same decision adds. A work item may name what a decision plans, and its needs and context must exist."},
 	{RuleIncomplete, "A decision for a person needs a question, at least two options, a recommendation and one named decider. A proposed ADR names its deciders, from accord.json."},
 	{RuleDecidedState, "A decided decision or a settled ADR says who decided and when, and the person is its decider."},
 	{RuleDecidedEdited, "A decided decision or a settled ADR never changes. To reverse it, a new one supersedes it."},
@@ -74,6 +77,9 @@ var Rules = []RuleInfo{
 	{RuleNotMade, "A notice records a change that was made. A change that is only proposed is a decision."},
 	{RuleStale, "When something changes, everything that depends on it must be looked at again and confirmed."},
 	{RuleLock, "accord/accord.lock records what has been accounted for. `accord sync` brings it up to date."},
+	{RuleWorkFormat, "Work items follow the fixed format: a title, a known status, ## Goal, ## Done when and ## Out of scope. A ready item has a goal and a checklist."},
+	{RuleReadyWithout, "Only a person makes a work item ready, done or dropped: `accord ready`, `accord work done` and `accord work drop` record who, and the lock agrees."},
+	{RuleReadyChanged, "What a person agreed to in a work item stays as agreed: its goal, done when, out of scope and needs. Adding a needed decision is allowed."},
 }
 
 func (f Finding) String() string {

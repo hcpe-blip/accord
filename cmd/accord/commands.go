@@ -136,8 +136,57 @@ func cmdCheck(e *env, args []string) error {
 	return nil
 }
 
+// statusJSON is `accord status --json`: the same as the text, for a program.
+type statusJSON struct {
+	Project     string            `json:"project"`
+	Summary     string            `json:"summary"`
+	Waiting     []waitingJSON     `json:"waiting"`
+	Planned     []plannedJSON     `json:"planned"`
+	Stale       []staleJSON       `json:"stale"`
+	Unaccounted []unaccountedJSON `json:"unaccounted"`
+	Work        workStatusJSON    `json:"work"`
+	Problems    int               `json:"problems"`
+}
+
+type waitingJSON struct {
+	ID       string `json:"id"` // a decision number, or adr:NNNN
+	Title    string `json:"title"`
+	For      string `json:"for"`
+	Raised   string `json:"raised"`
+	RaisedBy string `json:"raisedBy,omitempty"`
+	File     string `json:"file"`
+	Stale    bool   `json:"stale,omitempty"`
+}
+
+type plannedJSON struct {
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	Built int      `json:"built"`
+	Total int      `json:"total"`
+	ToDo  []string `json:"toDo"`
+}
+
+type staleJSON struct {
+	Subject string   `json:"subject"`
+	Because []string `json:"because"`
+}
+
+type unaccountedJSON struct {
+	Ref     string   `json:"ref"`
+	Changes []string `json:"changes"`
+}
+
+type workStatusJSON struct {
+	Counts  map[string]int `json:"counts"`  // by state
+	Blocked []workJSON     `json:"blocked"` // ready or doing, waiting for a decision
+	Review  []workJSON     `json:"review"`  // waiting for a person to accept
+	Drafts  []workJSON     `json:"drafts"`  // waiting for a person to make them ready
+}
+
 func cmdStatus(e *env, args []string) error {
-	if _, err := parse(flags(e, "status"), args); err != nil {
+	fs := flags(e, "status")
+	asJSON := fs.Bool("json", false, "print the status as JSON")
+	if _, err := parse(fs, args); err != nil {
 		return err
 	}
 	p, err := load(e)
@@ -145,9 +194,61 @@ func cmdStatus(e *env, args []string) error {
 		return err
 	}
 	res := p.Evaluate()
-	w := e.stdout
-	fmt.Fprintf(w, "%s: %s\n", p.Config.Project, overview(p, res))
+	st := statusJSON{Project: p.Config.Project, Summary: overview(p, res), Waiting: []waitingJSON{}, Planned: []plannedJSON{}, Stale: []staleJSON{}, Unaccounted: []unaccountedJSON{},
+		Work: workStatusJSON{Counts: map[string]int{}, Blocked: []workJSON{}, Review: []workJSON{}, Drafts: []workJSON{}}}
+	for _, d := range p.Decisions {
+		ds := res.Decisions[d.ID]
+		switch {
+		case d.Status == project.StatusOpen:
+			st.Waiting = append(st.Waiting, waitingJSON{ID: d.ID, Title: d.Title, For: d.Decider, Raised: d.Raised, RaisedBy: d.RaisedBy, File: d.File, Stale: ds.Stale})
+		case ds.Phase == project.PhasePlanned:
+			pl := plannedJSON{ID: d.ID, Title: d.Title, Built: ds.Landed, Total: len(ds.Changes), ToDo: []string{}}
+			for _, c := range ds.Changes {
+				if !c.Landed {
+					pl.ToDo = append(pl.ToDo, c.Op.Key())
+				}
+			}
+			st.Planned = append(st.Planned, pl)
+		}
+	}
+	for _, a := range p.ADRs {
+		if a.Status == project.ADRProposed {
+			who := strings.Join(a.Deciders, " or ")
+			if who == "" {
+				who = "nobody yet"
+			}
+			st.Waiting = append(st.Waiting, waitingJSON{ID: "adr:" + a.ID, Title: a.Title, For: who, Raised: a.Date, File: a.File})
+		}
+	}
+	for _, s := range sortedRefs(res.Stale) {
+		var what []string
+		for _, d := range res.Stale[s] {
+			what = append(what, string(d.On))
+		}
+		st.Stale = append(st.Stale, staleJSON{Subject: string(s), Because: what})
+	}
+	for _, r := range sortedRefs(res.Unaccounted) {
+		st.Unaccounted = append(st.Unaccounted, unaccountedJSON{Ref: string(r), Changes: res.Unaccounted[r]})
+	}
+	for _, w := range p.Work {
+		st.Work.Counts[w.Status]++
+		item := workItem(p, res, w, false)
+		switch {
+		case res.Work[w.ID].Blocked:
+			st.Work.Blocked = append(st.Work.Blocked, item)
+		case w.Status == project.WorkReview:
+			st.Work.Review = append(st.Work.Review, item)
+		case w.Status == project.WorkDraft:
+			st.Work.Drafts = append(st.Work.Drafts, item)
+		}
+	}
+	st.Problems, _ = tally(res.Findings)
+	if *asJSON {
+		return printJSON(e.stdout, st)
+	}
 
+	w := e.stdout
+	fmt.Fprintf(w, "%s: %s\n", st.Project, st.Summary)
 	section := func(title string, lines []string) {
 		if len(lines) == 0 {
 			return
@@ -158,56 +259,62 @@ func cmdStatus(e *env, args []string) error {
 		}
 	}
 	var waiting, planned []string
-	for _, d := range p.Decisions {
-		st := res.Decisions[d.ID]
-		switch {
-		case d.Status == project.StatusOpen:
-			note := ""
-			if st.Stale {
-				note = "  (must be confirmed again before it can be decided)"
-			}
-			waiting = append(waiting, fmt.Sprintf("%s  %s\n        for %s, raised %s by %s%s\n        %s", d.ID, d.Title, d.Decider, d.Raised, d.RaisedBy, note, d.File))
-		case st.Phase == project.PhasePlanned:
-			planned = append(planned, fmt.Sprintf("%s  %s\n        %d of %s built", d.ID, d.Title, st.Landed, plural(len(st.Changes), "change", "changes")))
-			for _, c := range st.Changes {
-				if !c.Landed {
-					planned = append(planned, "        to do: "+c.Op.Key())
-				}
-			}
+	for _, x := range st.Waiting {
+		if strings.HasPrefix(x.ID, "adr:") {
+			waiting = append(waiting, fmt.Sprintf("%s  %s\n        for %s, proposed %s\n        %s", x.ID, x.Title, x.For, x.Raised, x.File))
+			continue
 		}
+		note := ""
+		if x.Stale {
+			note = "  (must be confirmed again before it can be decided)"
+		}
+		waiting = append(waiting, fmt.Sprintf("%s  %s\n        for %s, raised %s by %s%s\n        %s", x.ID, x.Title, x.For, x.Raised, x.RaisedBy, note, x.File))
 	}
-	for _, a := range p.ADRs {
-		if a.Status == project.ADRProposed {
-			who := strings.Join(a.Deciders, " or ")
-			if who == "" {
-				who = "nobody yet"
-			}
-			waiting = append(waiting, fmt.Sprintf("adr:%s  %s\n        for %s, proposed %s\n        %s", a.ID, a.Title, who, a.Date, a.File))
+	for _, x := range st.Planned {
+		planned = append(planned, fmt.Sprintf("%s  %s\n        %d of %s built", x.ID, x.Title, x.Built, plural(x.Total, "change", "changes")))
+		for _, c := range x.ToDo {
+			planned = append(planned, "        to do: "+c)
 		}
 	}
 	section("Waiting for a decision", waiting)
 	section("Decided, not built yet", planned)
-
 	var stale []string
-	for _, s := range sortedRefs(res.Stale) {
-		var what []string
-		for _, d := range res.Stale[s] {
-			what = append(what, string(d.On))
-		}
-		stale = append(stale, fmt.Sprintf("%s  because of %s", s, strings.Join(what, ", ")))
+	for _, x := range st.Stale {
+		stale = append(stale, fmt.Sprintf("%s  because of %s", x.Subject, strings.Join(x.Because, ", ")))
 	}
 	section("To look at again", stale)
-
 	var loose []string
-	for _, r := range sortedRefs(res.Unaccounted) {
-		loose = append(loose, fmt.Sprintf("%s %s", r, strings.Join(res.Unaccounted[r], "; ")))
+	for _, x := range st.Unaccounted {
+		loose = append(loose, fmt.Sprintf("%s %s", x.Ref, strings.Join(x.Changes, "; ")))
 	}
 	section("Changed without a decision or a notice", loose)
 
-	errs, _ := tally(res.Findings)
+	if len(p.Work) > 0 {
+		var counts []string
+		for _, s := range project.WorkStates {
+			if n := st.Work.Counts[s]; n > 0 {
+				counts = append(counts, fmt.Sprintf("%d %s", n, s))
+			}
+		}
+		lines := []string{strings.Join(counts, ", ")}
+		for _, x := range st.Work.Blocked {
+			wi, _ := p.WorkItem(x.ID)
+			lines = append(lines, fmt.Sprintf("%s  %s\n        blocked: waits for %s", x.ID, x.Title, p.WaitingFor(res, wi)))
+		}
+		section("Work", lines)
+		var person []string
+		for _, x := range st.Work.Review {
+			person = append(person, fmt.Sprintf("%s  %s\n        in review: a person accepts it with `accord work done %s`", x.ID, x.Title, x.ID))
+		}
+		for _, x := range st.Work.Drafts {
+			person = append(person, fmt.Sprintf("%s  %s\n        a draft: a person makes it ready with `accord ready %s`", x.ID, x.Title, x.ID))
+		}
+		section("Work waiting for a person", person)
+	}
+
 	fmt.Fprintln(w)
-	if errs > 0 {
-		fmt.Fprintf(w, "check: %s. Run `accord check` for each one and its fix.\n", plural(errs, "problem", "problems"))
+	if st.Problems > 0 {
+		fmt.Fprintf(w, "check: %s. Run `accord check` for each one and its fix.\n", plural(st.Problems, "problem", "problems"))
 	} else {
 		fmt.Fprintln(w, "check: ok")
 	}
