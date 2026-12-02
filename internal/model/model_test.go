@@ -37,8 +37,12 @@ func TestSCXML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Name != "order" || c.Version != "2.1.0" || c.Initial != "open" {
+	if c.Name != "order" || c.Version != "2.1.0" || c.Initial != "open" || c.Description != "" {
 		t.Errorf("chart: %+v", c)
+	}
+	described := strings.Replace(nested, "<scxml ", "<!-- The life of an order,\n     from cart to delivery. -->\n<scxml ", 1)
+	if d, err := ParseSCXML([]byte(described)); err != nil || d.Description != "The life of an order, from cart to delivery." {
+		t.Errorf("a comment right before <scxml> describes the chart: %q, %v", d.Description, err)
 	}
 	states := map[string]State{}
 	for _, s := range c.States {

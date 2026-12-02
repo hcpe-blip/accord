@@ -79,7 +79,7 @@ Statecharts and the API document stay where the project already keeps them:
 | Part | Source | How |
 | --- | --- | --- |
 | Data model | The database | `accord snapshot` runs the project's command, which prints the model as JSON. `accord adapter postgres` is a ready-made query. Any command will do |
-| Processes | SCXML files | Read as they are. A comment right before a state or a transition becomes its description |
+| Processes | SCXML files | Read as they are. A comment right before `<scxml>`, a state or a transition becomes its description |
 | API | OpenAPI 3 or Swagger 2, in JSON | Read as it is |
 
 The snapshot is committed, so the hosted copy and `accord check` need no

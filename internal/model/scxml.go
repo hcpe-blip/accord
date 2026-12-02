@@ -104,7 +104,8 @@ func ParseSCXML(data []byte) (Chart, error) {
 	if root.name != "scxml" {
 		return Chart{}, fmt.Errorf("the root element is <%s>, not <scxml>", root.name)
 	}
-	c := Chart{Name: root.attrs["name"], Version: root.attrs["version"], Initial: firstWord(root.attrs["initial"])}
+	// A comment right before <scxml> describes the chart, as one before a state describes the state.
+	c := Chart{Name: root.attrs["name"], Version: root.attrs["version"], Initial: firstWord(root.attrs["initial"]), Description: root.comment}
 	seen := map[string]bool{}
 	var walk func(n *xmlNode, parent string) error
 	walk = func(n *xmlNode, parent string) error {
